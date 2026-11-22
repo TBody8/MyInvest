@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Search, ArrowUpDown, Edit2 } from "lucide-react";
 import { T212Position, BrokerFilter } from "@/types/trading212";
 import { formatEur, formatPct, formatUsd, cleanTicker } from "@/lib/utils";
+import styles from "./PositionsTable.module.css";
 
 interface PositionsTableProps {
   positions?: T212Position[];
@@ -42,6 +43,7 @@ export default function PositionsTable({
   const [search, setSearch] = useState("");
   const [sortField, setSortField] = useState<SortField>("default");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
+  const [scrolled, setScrolled] = useState(false);
 
   const safePositions = Array.isArray(positions) ? positions : [];
 
@@ -91,7 +93,7 @@ export default function PositionsTable({
   }
 
   return (
-    <section className="border-t border-white/[0.06] pt-4 pb-2">
+    <section className={`${styles.positions} border-t border-white/[0.06] pt-4 pb-2`}>
       {/* Header y Buscador inline */}
       <div className="flex items-center justify-between gap-3 mb-2">
         <div className="flex items-baseline gap-2">
@@ -111,22 +113,24 @@ export default function PositionsTable({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar..."
+            aria-label="Buscar posición"
             className="w-full pl-7 pr-2.5 py-1 bg-white/[0.03] border border-white/[0.06] rounded-md text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-white/[0.2] transition-colors font-mono"
           />
         </div>
       </div>
 
       {/* Tabla sin card wrapper, con divide-y */}
-      <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">
-        <table className="w-full text-left text-xs min-w-[620px]">
+      <div className={styles.scroll} data-scrolled={scrolled}
+        onScroll={event => setScrolled(event.currentTarget.scrollLeft > 1)}>
+        <table className={`${styles.table} w-full text-left text-xs min-w-[620px]`}>
           <thead>
             <tr className="border-b border-white/[0.06] text-[10px] uppercase font-mono tracking-wider text-zinc-500">
               <th
-                onClick={() => handleSort("ticker")}
+                aria-sort={sortField === "ticker" ? sortOrder === "asc" ? "ascending" : "descending" : "none"}
                 className="py-2 pr-3 cursor-pointer hover:text-zinc-300"
               >
                 <div className="flex items-center gap-1">
-                  <span>Ticker</span>
+                  <button type="button" onClick={() => handleSort("ticker")}>Ticker</button>
                   <ArrowUpDown className="w-2.5 h-2.5 text-zinc-600" />
                 </div>
               </th>
@@ -134,39 +138,39 @@ export default function PositionsTable({
               {/* PARES INTERCAMBIADOS: PRECIO / HOY y P/L TOTAL PRIMERO */}
               <th className="py-2 px-2 text-right">Precio / Hoy</th>
               <th
-                onClick={() => handleSort("ppl")}
+                aria-sort={sortField === "ppl" ? sortOrder === "asc" ? "ascending" : "descending" : "none"}
                 className="py-2 px-2 text-right cursor-pointer hover:text-zinc-300"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>P/L Total</span>
+                  <button type="button" onClick={() => handleSort("ppl")}>P/L Total</button>
                   <ArrowUpDown className="w-2.5 h-2.5 text-zinc-600" />
                 </div>
               </th>
               {/* INVERTIDO y VALOR A CONTINUACIÓN */}
               <th
-                onClick={() => handleSort("totalCost")}
+                aria-sort={sortField === "totalCost" ? sortOrder === "asc" ? "ascending" : "descending" : "none"}
                 className="py-2 px-2 text-right cursor-pointer hover:text-zinc-300"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Invertido</span>
+                  <button type="button" onClick={() => handleSort("totalCost")}>Invertido</button>
                   <ArrowUpDown className="w-2.5 h-2.5 text-zinc-600" />
                 </div>
               </th>
               <th
-                onClick={() => handleSort("currentValue")}
+                aria-sort={sortField === "currentValue" ? sortOrder === "asc" ? "ascending" : "descending" : "none"}
                 className="py-2 px-2 text-right cursor-pointer hover:text-zinc-300"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Valor</span>
+                  <button type="button" onClick={() => handleSort("currentValue")}>Valor</button>
                   <ArrowUpDown className="w-2.5 h-2.5 text-zinc-600" />
                 </div>
               </th>
               <th
-                onClick={() => handleSort("weightPct")}
+                aria-sort={sortField === "weightPct" ? sortOrder === "asc" ? "ascending" : "descending" : "none"}
                 className="py-2 pl-2 text-right cursor-pointer hover:text-zinc-300"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <span>Peso</span>
+                  <button type="button" onClick={() => handleSort("weightPct")}>Peso</button>
                   <ArrowUpDown className="w-2.5 h-2.5 text-zinc-600" />
                 </div>
               </th>
@@ -196,11 +200,13 @@ export default function PositionsTable({
                 <tr
                   key={`${pos.broker || "broker"}-${pos.ticker}`}
                   onClick={() => onSelectPosition && onSelectPosition(pos)}
-                  className="hover:bg-white/[0.04] active:bg-white/[0.06] transition-colors font-mono group cursor-pointer"
+                   className="font-mono group cursor-pointer"
                 >
                   <td className="py-2.5 pr-3">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-semibold text-zinc-200">{clean}</span>
+                      <button type="button" className="font-semibold text-zinc-200"
+                        aria-label={`Ver detalles de ${clean}`}
+                        onClick={event => { event.stopPropagation(); onSelectPosition?.(pos); }}>{clean}</button>
                       {/* Micro-etiqueta si estamos en vista consolidada Total */}
                       {currentBroker === "all" && pos.broker && (
                         <span
@@ -225,12 +231,12 @@ export default function PositionsTable({
                         </span>
                       )}
                     </div>
-                    <div className="text-[10px] text-zinc-500 font-sans truncate max-w-[150px]">
+                    <div className="text-[10px] text-zinc-500 font-sans truncate max-w-[150px]" title={pos.name || pos.ticker}>
                       {pos.name || pos.ticker}
                     </div>
                   </td>
                   <td className="py-2.5 px-2 text-right text-zinc-400 tabular-nums">
-                    {pos.quantity}
+                    <span title={String(pos.quantity)}>{new Intl.NumberFormat("es-ES", { maximumFractionDigits: 6 }).format(pos.quantity)}</span>
                   </td>
                   {/* PRECIO / HOY: Cotización actual de mercado con la subida/bajada de hoy */}
                   <td className="py-2.5 px-2 text-right tabular-nums">
