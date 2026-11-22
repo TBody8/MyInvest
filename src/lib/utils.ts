@@ -80,12 +80,37 @@ export function formatUsd(value: number, includeSign: boolean = false): string {
   return formatted;
 }
 
-// Comprobar si un activo es un ETF (cotizado en EUR en Europa)
+// Conjunto amplio de tickers conocidos de ETFs globales y europeos
+const KNOWN_ETF_TICKERS = new Set([
+  // Core Global & MSCI/FTSE ETFs
+  "IUSQ", "6AQQ", "IS3N", "IUSN", "IS0E", "SPCX", "VWCE", "IWDA", "EUNL", "SWDA",
+  // Vanguard ETFs
+  "VGWE", "VGWL", "VHYL", "VUSA", "VUAA", "VTI", "VOO", "VT", "VXUS", "VIG", "VYM", "VNQ", "BND",
+  // iShares / Amundi / Invesco / Xtrackers
+  "SXR8", "CSPX", "QDVE", "MEUD", "EQAC", "SPY", "QQQ", "DIA", "IWM", "SCHD", "JEPI", "JEPQ", "XLK", "XLE", "XLF"
+]);
+
+// Comprobar si un activo es un ETF (cotizado en EUR en Europa o global)
 export function isETF(position: { ticker: string; name?: string }): boolean {
+  if (!position) return false;
   const ticker = cleanTicker(position.ticker).toUpperCase();
+  if (KNOWN_ETF_TICKERS.has(ticker)) return true;
+
   const name = (position.name || "").toUpperCase();
-  if (["IUSQ", "6AQQ", "IS3N", "IUSN"].includes(ticker)) return true;
-  return /\bETF\b/.test(name) || /\bUCITS\b/.test(name);
+  
+  // 1. Detección directa de siglas de ETF / UCITS (incluyendo variantes como U.ETFR, ETFD, etc.)
+  if (/\bETF\b/i.test(name) || /ETF[RD\-\.]/i.test(name) || /\bUCITS\b/i.test(name) || /U\.ETF/i.test(name)) {
+    return true;
+  }
+
+  // 2. Detección por gestoras de ETFs combinadas con términos indexados
+  const hasProvider = /\b(VANGUARD|VANG\.|ISHARES|ISHS|AMUNDI|XTRACKERS|INVESCO|SPDR|LYXOR|WISDOMTREE|VANECK|DEKA)\b/i.test(name);
+  const hasFundTerm = /\b(INDEX|SWAP|ALL-WORLD|FTSE|MSCI|S&P|STOXX|DIVIDEND|ACC|DIST|TREASURY|BOND)\b/i.test(name);
+  if (hasProvider && hasFundTerm) {
+    return true;
+  }
+
+  return false;
 }
 
 // Limpiar nombres de tickers o añadir nombre legible

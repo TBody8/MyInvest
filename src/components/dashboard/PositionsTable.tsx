@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Search, ArrowUpDown, Edit2, Scale } from "lucide-react";
 import { T212Position, BrokerFilter } from "@/types/trading212";
-import { formatEur, formatPct, formatUsd, cleanTicker } from "@/lib/utils";
+import { formatEur, formatPct, formatUsd, cleanTicker, isETF } from "@/lib/utils";
 import styles from "./PositionsTable.module.css";
 
 interface PositionsTableProps {
@@ -17,22 +17,6 @@ interface PositionsTableProps {
 
 type SortField = "default" | "ticker" | "totalCost" | "currentValue" | "ppl" | "weightPct";
 type SortOrder = "asc" | "desc";
-
-// Clasificador para identificar ETFs frente a acciones individuales
-function isETF(pos: T212Position): boolean {
-  const t = (pos.ticker || "").toUpperCase().split("_")[0];
-  const n = (pos.name || "").toUpperCase();
-  const knownETFs = ["IUSQ", "6AQQ", "IS3N", "IUSN", "SPCX"];
-  if (knownETFs.includes(t)) return true;
-  return (
-    /\bETF\b/i.test(n) ||
-    /\bUCITS\b/i.test(n) ||
-    /\bISHARES\b/i.test(n) ||
-    /\bISHS\b/i.test(n) ||
-    /\bAMUNDI\b/i.test(n) ||
-    /\bSWAP\b/i.test(n)
-  );
-}
 
 export default function PositionsTable({
   positions = [],

@@ -71,7 +71,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
   }, [validPositions]);
 
   // Cargar clasificación de bolsas personalizada del usuario en el Mapa
-  const userClassifications = useMemo<Record<string, "largo_plazo" | "tactica">>(() => {
+  const userClassifications = useMemo<Record<string, "suelo" | "largo_plazo" | "tactica">>(() => {
     if (typeof window === "undefined") return {};
     try {
       const saved = localStorage.getItem("custom_asset_classification_v1");
@@ -83,9 +83,10 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
 
   // Determinar la bolsa de cada posición según el Mapa
   const getAssetBag = (pos: T212Position): BagType => {
-    if (isETF(pos)) return "suelo";
     const clean = cleanTicker(pos.ticker).toUpperCase();
     const userChoice = userClassifications[clean];
+    if (userChoice === "suelo") return "suelo";
+    if (isETF(pos)) return "suelo";
     if (userChoice === "tactica") return "tactica";
     if (userChoice === "largo_plazo") return "conviccion";
 

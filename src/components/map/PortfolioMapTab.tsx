@@ -43,7 +43,7 @@ export default function PortfolioMapTab({
   onSelectAsset,
 }: PortfolioMapTabProps) {
   // 1. Estados de configuración y vista
-  const [customClassifications, setCustomClassifications] = useState<Record<string, "largo_plazo" | "tactica">>({});
+  const [customClassifications, setCustomClassifications] = useState<Record<string, "suelo" | "largo_plazo" | "tactica">>({});
   const [simulationAmount, setSimulationAmount] = useState<number>(0);
   const [customSimulationText, setCustomSimulationText] = useState<string>("");
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
@@ -61,7 +61,7 @@ export default function PortfolioMapTab({
     }
   }, []);
 
-  const handleSetClassification = (ticker: string, type: "largo_plazo" | "tactica") => {
+  const handleSetClassification = (ticker: string, type: "suelo" | "largo_plazo" | "tactica") => {
     const updated = { ...customClassifications, [ticker]: type };
     setCustomClassifications(updated);
     if (typeof window !== "undefined") {
@@ -100,17 +100,19 @@ export default function PortfolioMapTab({
       const clean = cleanTicker(p.ticker).toUpperCase();
       const userChoice = customClassifications[clean];
 
-      // Los ETFs siempre pertenecen al Suelo (Largo Plazo)
-      if (isETF(p)) {
+      // 1. Elección explícita y soberana del usuario en el Mapa
+      if (userChoice === "suelo") {
         suelo.push(p);
         lp.push(p);
-      } else if (userChoice) {
-        if (userChoice === "tactica") {
-          tac.push(p);
-        } else {
-          conv.push(p);
-          lp.push(p);
-        }
+      } else if (userChoice === "tactica") {
+        tac.push(p);
+      } else if (userChoice === "largo_plazo") {
+        conv.push(p);
+        lp.push(p);
+      } else if (isETF(p)) {
+        // 2. Por defecto, los ETFs van automáticamente a El Suelo (Largo Plazo)
+        suelo.push(p);
+        lp.push(p);
       } else if (defaultTactical.includes(clean)) {
         tac.push(p);
       } else if (defaultLongTermStocks.includes(clean)) {
@@ -619,14 +621,27 @@ export default function PortfolioMapTab({
 
             <div className="space-y-2">
               <button
-                onClick={() => handleSetClassification(cleanTicker(selectedPosForReassign.ticker), "largo_plazo")}
+                onClick={() => handleSetClassification(cleanTicker(selectedPosForReassign.ticker), "suelo")}
                 className="w-full p-2.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 text-left transition-all group flex items-start gap-2.5"
               >
-                <span className="w-2.5 h-2.5 rounded-full bg-sky-400 mt-1 shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-sky-400 mt-0.5 shrink-0" />
                 <div>
-                  <span className="font-bold text-sky-300 block">Bolsa 1: Largo Plazo (Convicción)</span>
+                  <span className="font-bold text-sky-300 block">Bolsa 1: El Suelo (ETF / Indexado)</span>
                   <p className="text-[10px] text-zinc-400 font-sans mt-0.5 leading-snug">
-                    Compras negocio para años. No te asustan caídas del 20-30% porque tu tesis sigue en pie.
+                    Pilar troncal indexado y diversificado (DCA sistemático, 65% meta de cartera). Sin riesgo de quiebra empresarial.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                onClick={() => handleSetClassification(cleanTicker(selectedPosForReassign.ticker), "largo_plazo")}
+                className="w-full p-2.5 rounded-lg bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 text-left transition-all group flex items-start gap-2.5"
+              >
+                <span className="w-2.5 h-2.5 rounded-full bg-indigo-400 mt-1 shrink-0" />
+                <div>
+                  <span className="font-bold text-indigo-300 block">Bolsa 1: Satélite de Convicción (Acción Largo Plazo)</span>
+                  <p className="text-[10px] text-zinc-400 font-sans mt-0.5 leading-snug">
+                    Compras negocio individual para años. No te asustan caídas del 20-30% porque tu tesis sigue en pie.
                   </p>
                 </div>
               </button>
@@ -637,7 +652,7 @@ export default function PortfolioMapTab({
               >
                 <Zap className="w-3.5 h-3.5 text-amber-400 mt-0.5 shrink-0" />
                 <div>
-                  <span className="font-bold text-amber-300 block">Bolsa 2: Táctica / Swing (Corto Plazo)</span>
+                  <span className="font-bold text-amber-300 block">Bolsa 2: Satélite Táctico / Swing (Corto Plazo)</span>
                   <p className="text-[10px] text-zinc-400 font-sans mt-0.5 leading-snug">
                     Compras movimiento de precio para unas semanas o un mes. Exige Stop Loss y recogida fijados.
                   </p>

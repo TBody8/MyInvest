@@ -13,11 +13,14 @@ warnings.simplefilter('ignore')
 
 def is_etf(symbol, name=''):
     s = symbol.upper().split('_')[0].split('.')[0]
-    known = {'IUSQ', '6AQQ', 'IS3N', 'IUSN', 'SPCX', 'IS0E', 'VWCE', 'IWDA', 'SPY', 'QQQ', 'VOO', 'VTI'}
+    known = {
+        'IUSQ', '6AQQ', 'IS3N', 'IUSN', 'SPCX', 'IS0E', 'VWCE', 'IWDA', 'SPY', 'QQQ', 'VOO', 'VTI',
+        'VGWE', 'VGWL', 'VHYL', 'VUSA', 'VUAA', 'SXR8', 'CSPX', 'QDVE', 'MEUD', 'EQAC', 'SCHD'
+    }
     if s in known:
         return True
     n = name.upper()
-    return any(k in n for k in ['ETF', 'UCITS', 'ISHARES', 'AMUNDI', 'SWAP', 'INDEX', 'VANGUARD'])
+    return any(k in n for k in ['ETF', 'UCITS', 'ISHARES', 'AMUNDI', 'SWAP', 'INDEX', 'VANGUARD', 'XTRACKERS', 'INVESCO', 'SPDR', 'LYXOR'])
 
 def analyze_ticker(raw_ticker, name=''):
     ticker = raw_ticker.split('_')[0].strip().upper()
