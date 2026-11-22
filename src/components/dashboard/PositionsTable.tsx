@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Search, ArrowUpDown, Edit2 } from "lucide-react";
+import { Search, ArrowUpDown, Edit2, Scale } from "lucide-react";
 import { T212Position, BrokerFilter } from "@/types/trading212";
 import { formatEur, formatPct, formatUsd, cleanTicker } from "@/lib/utils";
 import styles from "./PositionsTable.module.css";
@@ -12,6 +12,7 @@ interface PositionsTableProps {
   eurUsdRate?: number;
   onEditPosition?: (pos: T212Position) => void;
   onSelectPosition?: (pos: T212Position) => void;
+  onOpenRebalance?: () => void;
 }
 
 type SortField = "default" | "ticker" | "totalCost" | "currentValue" | "ppl" | "weightPct";
@@ -39,6 +40,7 @@ export default function PositionsTable({
   eurUsdRate = 1.085,
   onEditPosition,
   onSelectPosition,
+  onOpenRebalance,
 }: PositionsTableProps) {
   const [search, setSearch] = useState("");
   const [sortField, setSortField] = useState<SortField>("default");
@@ -95,14 +97,27 @@ export default function PositionsTable({
   return (
     <section className={`${styles.positions} border-t border-white/[0.06] pt-4 pb-2`}>
       {/* Header y Buscador inline */}
-      <div className="flex items-center justify-between gap-3 mb-2">
-        <div className="flex items-baseline gap-2">
-          <h3 className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
-            Posiciones
-          </h3>
-          <span className="text-[10px] font-mono text-zinc-500">
-            ({safePositions.length})
-          </span>
+      <div className="flex items-center justify-between gap-3 mb-2 flex-wrap">
+        <div className="flex items-center gap-3">
+          <div className="flex items-baseline gap-2">
+            <h3 className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+              Posiciones
+            </h3>
+            <span className="text-[10px] font-mono text-zinc-500">
+              ({safePositions.length})
+            </span>
+          </div>
+
+          {onOpenRebalance && (
+            <button
+              onClick={onOpenRebalance}
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-sky-400 hover:text-sky-300 text-[10px] font-mono transition-colors"
+              title="Abrir calculadora de rebalanceo inteligente"
+            >
+              <Scale className="w-3 h-3" />
+              <span>Rebalancear</span>
+            </button>
+          )}
         </div>
 
         {/* Buscador minimalista */}

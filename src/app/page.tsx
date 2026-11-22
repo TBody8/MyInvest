@@ -18,6 +18,7 @@ import AssetDetailDrawer from "@/components/dashboard/AssetDetailDrawer";
 import SueloIndicatorBar from "@/components/dashboard/SueloIndicatorBar";
 import PortfolioMapTab from "@/components/map/PortfolioMapTab";
 import FundamentalsView from "@/components/fundamentals/FundamentalsView";
+import RebalanceDrawer from "@/components/dashboard/RebalanceDrawer";
 import { DashboardData, BrokerFilter, T212Position, Timeframe } from "@/types/trading212";
 import { cleanTicker } from "@/lib/utils";
 import { AlertCircle, RefreshCw } from "lucide-react";
@@ -34,6 +35,7 @@ export default function DashboardPage() {
   const [activeMainTab, setActiveMainTab] = useState<"portfolio" | "map" | "macro" | "fundamentals">("portfolio");
   const [selectedAssetForDetails, setSelectedAssetForDetails] = useState<T212Position | null>(null);
   const [selectedFundamentalTicker, setSelectedFundamentalTicker] = useState<string | null>(null);
+  const [isRebalanceOpen, setIsRebalanceOpen] = useState(false);
 
   // Cargar preferencia de broker guardada en localStorage
   useEffect(() => {
@@ -222,6 +224,7 @@ export default function DashboardPage() {
               currentBroker={currentBroker}
               eurUsdRate={data.eurUsdRate}
               onSelectPosition={(pos) => setSelectedAssetForDetails(pos)}
+              onOpenRebalance={() => setIsRebalanceOpen(true)}
               onEditPosition={(pos) => {
                 setEditingRevolutPosition(pos);
                 setIsRevolutModalOpen(true);
@@ -262,6 +265,13 @@ export default function DashboardPage() {
         }}
         onSuccess={() => refetch()}
         initialPosition={editingRevolutPosition}
+      />
+
+      {/* Drawer de Rebalanceo Inteligente */}
+      <RebalanceDrawer
+        isOpen={isRebalanceOpen}
+        onClose={() => setIsRebalanceOpen(false)}
+        positions={data?.positions ?? []}
       />
     </div>
   );

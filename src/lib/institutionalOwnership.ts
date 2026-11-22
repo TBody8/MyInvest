@@ -8,6 +8,16 @@ export interface OwnershipPoint {
   confidential: boolean;
 }
 
+export interface TopHolderItem {
+  holder: string;
+  shares: number;
+  value: number;
+  pctHeld: number;
+  dateReported: string;
+  pctChange: number;
+  superinvestor?: string | null;
+}
+
 export interface OwnershipData {
   status: "available" | "not_configured" | "unavailable";
   source: string;
@@ -15,7 +25,16 @@ export interface OwnershipData {
   message?: string;
   warnings: string[];
   history: OwnershipPoint[];
-  signals?: { date: string; institutionalPct: number | null; topTenSharePct: number | null };
+  signals?: {
+    date: string;
+    institutionalPct: number | null;
+    insidersPct?: number | null;
+    institutionsCount?: number | null;
+    topTenSharePct: number | null;
+  };
+  topHolders?: TopHolderItem[];
+  superinvestors?: TopHolderItem[];
+  mutualFunds?: TopHolderItem[];
 }
 
 function record(value: unknown): Record<string, unknown> {

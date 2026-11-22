@@ -35,6 +35,7 @@ export interface InsiderTimelinePoint {
 export interface InsiderTradingData {
   ticker: string;
   currency: string;
+  sourceName?: string;
   summary: {
     totalBoughtUsd: number;
     totalSoldUsd: number;
@@ -48,9 +49,13 @@ export interface InsiderTradingData {
   error?: string;
 }
 
-export async function loadInsiderTrading(ticker: string, period = "1y"): Promise<InsiderTradingData> {
+export async function loadInsiderTrading(
+  ticker: string,
+  period = "1y",
+  source: "insiders" | "congress" = "insiders"
+): Promise<InsiderTradingData> {
   const symbol = await resolveMarketSymbol(ticker);
-  const cacheKey = `insider-trading-v1:${symbol}:${period}`;
+  const cacheKey = `${source}-trading-v1:${symbol}:${period}`;
 
   const cached = await readFundamentalsCache<InsiderTradingData>(cacheKey);
   if (cached && Date.now() - cached.timestamp < 3 * 60 * 60_000) {
@@ -58,7 +63,8 @@ export async function loadInsiderTrading(ticker: string, period = "1y"): Promise
   }
 
   return refreshFundamentalsCache(cacheKey, async () => {
-    const scriptPath = path.join(process.cwd(), "src/lib/get_insider_transactions.py");
+    const scriptFile = source === "congress" ? "get_congress_trades.py" : "get_insider_transactions.py";
+    const scriptPath = path.join(process.cwd(), "src/lib", scriptFile);
     const { stdout } = await execAsync("python", [scriptPath, symbol, period], {
       timeout: 60000,
       maxBuffer: 4 * 1024 * 1024,
