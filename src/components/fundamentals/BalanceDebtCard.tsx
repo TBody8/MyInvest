@@ -123,9 +123,9 @@ export default function BalanceDebtCard({
             Deuda Neta / EBITDA
           </span>
           <span className="text-xs sm:text-sm font-bold text-white tabular-nums mt-0.5 block">
-            {netDebtToEbitda != null ? `${netDebtToEbitda.toFixed(2)}x${hasNetCash ? " (Caja)" : ""}` : "N/D"}
+            {netDebtToEbitda != null ? `${netDebtToEbitda.toFixed(2)}x${hasNetCash ? " (Caja)" : ""}` : "—"}
           </span>
-          <span className="text-[8.5px] text-zinc-500 block">Saludable si &lt; 2.5x</span>
+          <span className="text-[8.5px] text-zinc-500 block">Interpretar según negocio y ciclo</span>
         </div>
 
         <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.06]">
@@ -158,6 +158,20 @@ export default function BalanceDebtCard({
           <span className="text-[8.5px] text-zinc-500 block">EBIT / Gastos Financieros</span>
         </div>
       </div>
+      <details className="text-xs text-zinc-400">
+        <summary className="cursor-pointer text-zinc-200">Deuda a corto plazo e histórico</summary>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-right text-[11px] whitespace-nowrap">
+            <thead><tr>{["Período", "Caja + inv.", "Deuda total", "Deuda corriente", "Deuda neta", "Cobertura de intereses"].map(label => <th className="p-2 font-normal" key={label}>{label}</th>)}</tr></thead>
+            <tbody>{history.map(p => <tr key={p.date} className="border-t border-white/5">
+              <th className="p-2 font-normal">{p.period}</th>
+              {[p.cashAndEquivalents, p.totalDebt, p.shortTermDebt, p.netDebt].map((v, i) => <td key={i} className="p-2">{formatAmount(v, currencySign)}</td>)}
+              <td className="p-2">{p.interestCoverage != null ? `${p.interestCoverage.toFixed(1)}x` : "—"}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-[11px] leading-relaxed">La deuda corriente es la clasificación del balance y puede incluir arrendamientos; no sustituye un calendario contractual de vencimientos. Calendario detallado, líneas de crédito y previsión de caja a 12 meses: no disponibles en la fuente integrada. Caja incluye inversiones a corto plazo cuando están publicadas. Sin umbral universal de deuda segura.</p>
+      </details>
     </div>
   );
 }

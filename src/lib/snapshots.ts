@@ -6,6 +6,7 @@ import {
 } from "@/lib/trading212";
 import { calculateRealProfit } from "@/lib/calculations";
 import { Timeframe, ChartPoint } from "@/types/trading212";
+import { sixMonthsAgo } from "./chartPeriods";
 
 /**
  * Guarda un snapshot del estado actual de la cartera en SQLite
@@ -122,6 +123,14 @@ export async function getChartPoints(
   realProfit?: number,
   realInvested?: number
 ): Promise<ChartPoint[]> {
+  if (timeframe === "6M") {
+    const snapshots = await prisma.accountSnapshot.findMany({
+      where: { date: { gte: sixMonthsAgo(new Date()), lte: new Date() } }, orderBy: { date: "asc" },
+    });
+    return snapshots.map(p => ({ timestamp: p.date.getTime(), date: p.date.toLocaleDateString("es-ES", { day: "numeric", month: "short" }),
+      fullDate: p.date.toLocaleDateString("es-ES"), totalValue: p.totalValue, totalInvested: p.totalInvested,
+      realProfit: p.realProfit, realProfitPct: p.realProfitPct }));
+  }
   return generateInterpolatedHistory(timeframe, realProfit, realInvested);
 }
 
@@ -134,6 +143,7 @@ export function generateInterpolatedHistory(
   realProfit?: number,
   realInvested?: number
 ): ChartPoint[] {
+  if (timeframe === "6M") return []; // No synthetic six-month observations.
   const points: ChartPoint[] = [];
   const targetCurrentProfit = realProfit !== undefined ? realProfit : -1.14;
   const targetCurrentInvested = realInvested !== undefined ? realInvested : 50.00;

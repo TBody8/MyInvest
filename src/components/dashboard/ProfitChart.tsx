@@ -15,11 +15,15 @@ import { ChartPoint, Timeframe, ChartView, BrokerFilter } from "@/types/trading2
 import { formatEur, formatPct, formatCompactEur } from "@/lib/utils";
 import TimeframeSelector from "./TimeframeSelector";
 import ChartViewSelector from "./ChartViewSelector";
+import { EVENT_COLORS } from "@/lib/chartEvents";
+import ChartEventMarker from "./ChartEventMarker";
 
 interface ProfitChartProps {
   data?: Record<Timeframe, ChartPoint[]>;
   currentProfit?: number;
   currentBroker?: BrokerFilter;
+  selectedTimeframe?: Timeframe;
+  onTimeframeChange?: (timeframe: Timeframe) => void;
 }
 
 interface CustomTooltipProps {
@@ -30,39 +34,6 @@ interface CustomTooltipProps {
   view: ChartView;
   metricColor: string;
   isInteracting?: boolean;
-}
-
-interface DotProps {
-  cx?: number;
-  cy?: number;
-  payload?: ChartPoint;
-}
-
-function RenderTradeDot(props: DotProps) {
-  const { cx, cy, payload } = props;
-  if (!cx || !cy || !payload || !payload.tradeEvent) return null;
-
-  const isBuy = payload.tradeEvent.type === "BUY";
-
-  return (
-    <g>
-      <circle
-        cx={cx}
-        cy={cy}
-        r={7}
-        fill={isBuy ? "#10b981" : "#f43f5e"}
-        fillOpacity={0.3}
-      />
-      <circle
-        cx={cx}
-        cy={cy}
-        r={4}
-        fill={isBuy ? "#10b981" : "#f43f5e"}
-        stroke="#080b11"
-        strokeWidth={1.5}
-      />
-    </g>
-  );
 }
 
 function CustomTooltip({ active, payload, view, metricColor, isInteracting }: CustomTooltipProps) {
@@ -77,11 +48,12 @@ function CustomTooltip({ active, payload, view, metricColor, isInteracting }: Cu
   return (
     <div className="bg-[#0e131f]/95 border border-white/[0.1] rounded-lg p-2.5 shadow-2xl backdrop-blur-md text-xs font-mono min-w-[190px]">
       {/* Evento de compra o venta con formato exacto */}
-      {point.tradeEvent && (
-        <div className="mb-2 px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-mono text-[11px] font-bold">
-          {point.tradeEvent.label}
+      {(point.tradeEvents || (point.tradeEvent ? [point.tradeEvent] : [])).map((event, index) => (
+        <div key={index} style={{ borderColor: EVENT_COLORS[event.type], color: event.type === "DEPOSIT" ? "#93b4ff" : EVENT_COLORS[event.type] }}
+          className="mb-2 px-2 py-1 rounded border bg-white/5 font-mono text-[11px] font-bold">
+          {event.label}
         </div>
-      )}
+      ))}
 
       <p className="text-zinc-400 text-[10px] mb-1.5 pb-1 border-b border-white/[0.06]">
         {point.fullDate}
@@ -170,8 +142,12 @@ function CustomTooltip({ active, payload, view, metricColor, isInteracting }: Cu
 export default function ProfitChart({
   data,
   currentBroker = "all",
+  selectedTimeframe,
+  onTimeframeChange,
 }: ProfitChartProps) {
-  const [timeframe, setTimeframe] = useState<Timeframe>("M");
+  const [localTimeframe, setLocalTimeframe] = useState<Timeframe>("M");
+  const timeframe = selectedTimeframe || localTimeframe;
+  const setTimeframe = (next: Timeframe) => { setLocalTimeframe(next); onTimeframeChange?.(next); };
   const [currentView, setCurrentView] = useState<ChartView>("profit");
   const [isInteracting, setIsInteracting] = useState(false);
   const [isTouchActive, setIsTouchActive] = useState(false);
@@ -565,8 +541,8 @@ export default function ProfitChart({
                 tickLine={false}
                 axisLine={false}
                 dy={6}
-                interval={timeframe === "M" ? 3 : timeframe === "D" ? 3 : 0}
-                minTickGap={4}
+                interval={timeframe === "6M" ? "preserveStartEnd" : timeframe === "M" ? 3 : timeframe === "D" ? 3 : 0}
+                minTickGap={timeframe === "6M" ? 45 : 4}
                 tick={{ fill: "#a1a1aa" }}
               />
 
@@ -652,9 +628,9 @@ export default function ProfitChart({
 
               {/* C. Puntos de compra (🟢) y venta (🔴) reales en el gráfico */}
               {processedPoints.map((pt, idx) => {
-                if (!pt.tradeEvent) return null;
-                const isBuy = pt.tradeEvent.type === "BUY";
-                const dotColor = isBuy ? "#10b981" : "#f43f5e";
+                const events = pt.tradeEvents || (pt.tradeEvent ? [pt.tradeEvent] : []);
+                const types = [...new Set(events.map(event => event.type))];
+                if (!types.length) return null;
                 const yCoord =
                   pt.activeVal !== null && pt.activeVal !== undefined
                     ? pt.activeVal
@@ -666,7 +642,7 @@ export default function ProfitChart({
                     x={pt.date}
                     y={yCoord}
                     r={5.5}
-                    fill={dotColor}
+                    shape={(props: { cx?: number; cy?: number }) => <ChartEventMarker {...props} events={events} />}
                     stroke="#080b11"
                     strokeWidth={2}
                     isFront={true}
@@ -683,6 +659,9 @@ export default function ProfitChart({
       </div>
 
       {/* Selector Temporal Debajo */}
+      {timeframe === "6M" && <p className="mt-2 text-[10px] text-zinc-500">
+        Ventana de seis meses naturales. Histórico reconstruido con el método de la cartera; no equivale a valoraciones diarias exactas del bróker.
+      </p>}
       <div className="mt-3">
         <TimeframeSelector
           selected={timeframe}

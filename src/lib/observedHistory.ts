@@ -1,5 +1,6 @@
 import prisma from "./db";
 import type { ChartPoint, Timeframe } from "@/types/trading212";
+import { sixMonthsAgo } from "./chartPeriods";
 
 export interface Observation { timestamp: number; totalValue: number; totalInvested: number; realProfit: number }
 
@@ -23,8 +24,9 @@ export async function recordObservation(broker: string, current: Observation): P
 }
 
 export function observedChart(points: Observation[], timeframe: Timeframe, now = Date.now()): ChartPoint[] {
-  const days = { D: 1, W: 7, M: 30, Y: 365, ALL: Infinity }[timeframe];
-  return points.filter(p => p.timestamp <= now && p.timestamp >= now - days * 86400_000).map(p => ({
+  const days = { D: 1, W: 7, M: 30, "6M": 0, Y: 365, ALL: Infinity }[timeframe];
+  const cutoff = timeframe === "6M" ? sixMonthsAgo(new Date(now)).getTime() : now - days * 86400_000;
+  return points.filter(p => p.timestamp <= now && p.timestamp >= cutoff).map(p => ({
     timestamp: p.timestamp,
     date: new Date(p.timestamp).toLocaleString("es-ES", timeframe === "D" ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" }),
     fullDate: new Date(p.timestamp).toLocaleString("es-ES"),

@@ -1,11 +1,11 @@
 export type FundamentalPeriodType = "annual" | "quarterly" | "ttm";
 
 export type FundamentalSubmenuTab =
-  | "growth"
-  | "margins"
-  | "cashflow"
-  | "balance"
-  | "valuation";
+  | "summary"
+  | "business"
+  | "strength"
+  | "valuation"
+  | "thesis";
 
 export interface CompanyProfile {
   ticker: string;
@@ -22,6 +22,7 @@ export interface CompanyProfile {
   marketCap?: number | null;
   enterpriseValue?: number | null;
   logoUrl: string;
+  businessDescription?: string | null;
 }
 
 export interface FundamentalHistoryPoint {
@@ -62,6 +63,13 @@ export interface FundamentalHistoryPoint {
   currentRatio?: number | null;
   quickRatio?: number | null;
   interestCoverage?: number | null;
+  operatingCashConversion?: number | null;
+  investingCashFlow?: number | null;
+  financingCashFlow?: number | null;
+  dividendsPaid?: number | null;
+  repurchases?: number | null;
+  dilutedShares?: number | null;
+  shortTermDebt?: number | null;
 }
 
 export interface FundamentalForecastPoint {
@@ -121,6 +129,8 @@ export interface HistoricalMedians {
 }
 
 export interface CompanyFundamentalsData {
+  contentVersion?: string;
+  cacheStale?: boolean;
   retrievedAt?: string;
   source?: string;
   profile: CompanyProfile;
@@ -131,4 +141,18 @@ export interface CompanyFundamentalsData {
   valuation: ValuationSummary;
   historicalMultiples: HistoricalMultiplesPoint[];
   error?: string;
+}
+
+export interface MarketRisk {
+  volatility: number | null;
+  beta: number | null;
+  benchmark: string;
+  observations: number;
+  betaObservations: number;
+  start: string | null;
+  end: string | null;
+  betaStart: string | null;
+  betaEnd: string | null;
+  retrievedAt: string;
+  source: string;
 }

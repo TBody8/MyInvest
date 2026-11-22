@@ -8,6 +8,7 @@ interface ValuationCardProps {
   historicalMultiples: HistoricalMultiplesPoint[];
   currentPrice?: number | null;
   currency: string;
+  historicalPending?: boolean;
 }
 
 export default function ValuationCard({
@@ -15,6 +16,7 @@ export default function ValuationCard({
   historicalMultiples,
   currentPrice,
   currency,
+  historicalPending = false,
 }: ValuationCardProps) {
   const currencySign = currency === "EUR" ? "€" : currency === "GBP" ? "£" : currency === "USD" ? "$" : `${currency} `;
 
@@ -91,7 +93,7 @@ export default function ValuationCard({
             </div>
             <div className="flex items-center gap-1.5 text-xs">
               <span className="font-bold text-white whitespace-nowrap" data-testid="analyst-target">
-                Objetivo: {currencySign}{targetMean.toFixed(2)}
+                Consenso de analistas: {currencySign}{targetMean.toFixed(2)}
               </span>
               <span className="text-[10px] text-zinc-400 font-sans truncate hidden xs:inline">
                 ({valuation.numberOfAnalystOpinions || "Consenso"} analistas)
@@ -109,7 +111,7 @@ export default function ValuationCard({
                 }`}
               >
                 {upsidePct >= 0 ? "+" : ""}
-                {upsidePct.toFixed(1)}%<span className="hidden sm:inline"> Potencial</span>
+                {upsidePct.toFixed(1)}%<span className="hidden sm:inline"> al consenso</span>
               </span>
             </div>
           )}
@@ -117,11 +119,11 @@ export default function ValuationCard({
       )}
 
       {/* 4. Evolución de Múltiplos Históricos Recientes */}
-      {historicalMultiples.length === 0 && <p className="text-[11px] text-zinc-400">Múltiplos históricos: N/D en el proveedor.</p>}
+      {!historicalPending && historicalMultiples.length === 0 && <p className="text-[11px] text-zinc-400">Múltiplos históricos: N/D en el proveedor.</p>}
       {historicalMultiples.length > 0 && (
         <div className="space-y-1.5 pt-1">
           <div className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider">
-            Evolución Trimestral de Múltiplos
+            Múltiplos históricos disponibles
           </div>
 
           <div className="overflow-x-auto no-scrollbar">
@@ -136,7 +138,7 @@ export default function ValuationCard({
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.03]">
-                {historicalMultiples.slice(0, 5).map((m, idx) => (
+                {historicalMultiples.map((m, idx) => (
                   <tr key={`${m.period}-${idx}`} className="hover:bg-white/[0.02]">
                     <td className="py-1.5 px-2 text-zinc-300 font-bold">{m.period}</td>
                     <td className="py-1.5 px-2 text-right tabular-nums text-white">
@@ -158,6 +160,10 @@ export default function ValuationCard({
           </div>
         </div>
       )}
+      <details className="text-xs text-zinc-400">
+        <summary className="cursor-pointer text-zinc-200">Cobertura y lectura de la valoración</summary>
+        <p className="mt-2 text-[11px] leading-relaxed">El consenso no es una valoración propia ni una rentabilidad garantizada. Histórico: {historicalMultiples.length} observaciones disponibles{historicalMultiples.length > 0 ? `, de ${historicalMultiples.at(-1)!.period} a ${historicalMultiples[0].period}` : ""}. No se presenta como banda de 5–10 años si la fuente no cubre ese intervalo. Los múltiplos deben contrastarse con crecimiento, márgenes, deuda y negocios comparables; un PER bajo no implica infravaloración.</p>
+      </details>
     </div>
   );
 }

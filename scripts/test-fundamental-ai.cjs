@@ -1,0 +1,242 @@
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const ts = require("typescript");
+function load(file, overrides = {}) {
+  const exports = {};
+  const code = ts.transpileModule(fs.readFileSync(file, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  }).outputText;
+  vm.runInNewContext(code, { exports, require, process: { env: { GEMINI_API_KEY: "TEST-NOT-REAL" } },
+    Date, Map, Set, Promise, console, Response, URL, Headers, AbortSignal, ...overrides });
+  return exports;
+}
+const logic = load("src/lib/fundamentalAnalysis.ts");
+const makeData = () => ({
+  profile: { ticker: "TEST", symbol: "TEST", name: "Test", financialCurrency: "EUR", currency: "EUR" },
+  periodType: "annual", history: [
+    { date: "2024-12-31", period: "2024", isForecast: false, revenue: 100, netIncome: 10, operatingMargin: 30, operatingCashFlow: 30, capex: 10, freeCashFlow: 20 },
+    { date: "2025-12-31", period: "2025", isForecast: false, revenue: 120, netIncome: 20, operatingMargin: 20, operatingCashFlow: 15, capex: 20, freeCashFlow: -5 },
+  ], valuation: {}, historicalMultiples: [], forecasts: [], medians: {},
+});
+function answer(action = "analyze") {
+  const s = () => ({ text: "Faltan datos para concluir.", kind: "limitation", evidenceIds: ["scope.methods"] });
+  return { summary: s(), sections: logic.SECTION_KEYS[action].map(key => ({ key, items: [s()] })) };
+}
+test("snapshot computes ratios and interannual margin change without model arithmetic", () => {
+  const snapshot = logic.buildAnalysisSnapshot(makeData());
+  const get = id => snapshot.facts.find(f => f.id === id)?.value;
+  assert.equal(get("accounts.2025-12-31.ocfToProfit"), 75);
+  assert.equal(get("accounts.2025-12-31.fcfToProfit"), -25);
+  assert.equal(get("accounts.2025-12-31.capexToRevenue"), 20 / 120 * 100);
+  assert.ok(Math.abs(get("yoy.revenue") - 20) < 1e-8);
+  assert.equal(get("yoy.operatingMargin"), -10);
+  assert.equal(get("accounts.2025-12-31.totalDebt"), null);
+});
+test("zero beta survives and no source fills missing debt with zero", () => {
+  const snapshot = logic.buildAnalysisSnapshot(makeData(), null, { beta: 0, volatility: 0, observations: 200, betaObservations: 200 });
+  assert.equal(snapshot.facts.find(f => f.id === "market.beta").value, 0);
+  assert.equal(snapshot.facts.find(f => f.id.endsWith(".totalDebt")).value, null);
+});
+test("sequential quarters are not mislabeled as year-on-year growth", () => {
+  const data = makeData();
+  data.periodType = "quarterly";
+  data.history[0].date = "2025-09-30";
+  assert.equal(logic.buildAnalysisSnapshot(data).facts.some(f => f.id.startsWith("yoy.")), false);
+});
+test("snapshot fingerprint changes with facts and excludes forecasts", () => {
+  const data = makeData();
+  const first = logic.buildAnalysisSnapshot(data);
+  data.history.push({ ...data.history[1], isForecast: true, date: "2026-12-31", revenue: 999 });
+  assert.equal(logic.buildAnalysisSnapshot(data).id, first.id);
+  data.history[0].revenue = 200;
+  assert.notEqual(logic.buildAnalysisSnapshot(data).id, first.id);
+});
+test("answer validation rejects invented references, digits and duplicate sections", () => {
+  const facts = logic.buildAnalysisSnapshot(makeData()).facts;
+  assert.ok(logic.validateAnalysisAnswer(answer(), facts, "analyze"));
+  const invented = answer(); invented.summary.evidenceIds = ["invented.revenue"];
+  assert.throws(() => logic.validateAnalysisAnswer(invented, facts, "analyze"), /referencias/);
+  const digits = answer(); digits.summary.text = "Crecerá un 999%.";
+  assert.throws(() => logic.validateAnalysisAnswer(digits, facts, "analyze"), /cifras/);
+  const duplicate = answer(); duplicate.sections[1].key = duplicate.sections[0].key;
+  assert.throws(() => logic.validateAnalysisAnswer(duplicate, facts, "analyze"), /Secciones/);
+});
+test("references require existence, not a fabricated assurance of semantic truth", () => {
+  const data = makeData();
+  const wrong = answer();
+  wrong.summary.text = "El margen mejora."; // Deliberately false but structurally valid.
+  wrong.summary.kind = "interpretation";
+  wrong.summary.evidenceIds = ["yoy.operatingMargin"];
+  assert.ok(logic.validateAnalysisAnswer(wrong, logic.buildAnalysisSnapshot(data).facts, "analyze"));
+  // Explicitly documents why a human/model semantic evaluation is also needed.
+});
+test("observed live failures: lone trend endpoint and partial FCF explanation are rejected", () => {
+  const facts = logic.buildAnalysisSnapshot(makeData()).facts;
+  const lone = answer(); lone.summary.text = "El margen operativo mejora.";
+  lone.summary.kind = "interpretation";
+  lone.summary.evidenceIds = ["accounts.2025-12-31.operatingMargin"];
+  assert.throws(() => logic.validateAnalysisAnswer(lone, facts, "analyze"), /comparación/);
+  const partial = answer(); partial.summary.text = "El flujo libre de caja cae por el mayor CapEx.";
+  partial.summary.kind = "interpretation";
+  partial.summary.evidenceIds = ["yoy.freeCashFlow", "change.capex"];
+  assert.throws(() => logic.validateAnalysisAnswer(partial, facts, "analyze"), /Atribución parcial/);
+});
+test("a CapEx/revenue comparison is not falsely rejected as a claim of revenue growth", () => {
+  const facts = logic.buildAnalysisSnapshot(makeData()).facts;
+  const result = answer();
+  result.summary = { text: "La intensidad de capital, medida como CapEx sobre ingresos, ha aumentado al comparar los cierres anuales.",
+    kind: "interpretation", evidenceIds: ["accounts.2024-12-31.capexToRevenue", "accounts.2025-12-31.capexToRevenue"] };
+  assert.ok(logic.validateAnalysisAnswer(result, facts, "analyze"));
+  result.summary.evidenceIds = ["accounts.2025-12-31.capexToRevenue"];
+  assert.throws(() => logic.validateAnalysisAnswer(result, facts, "analyze"), /capexToRevenue/);
+});
+test("FCF/profit comparison requires its ratio history, not the growth of its denominator", () => {
+  const facts = logic.buildAnalysisSnapshot(makeData()).facts;
+  const result = answer();
+  result.summary = { text: "El aumento del flujo operativo acompaña al flujo libre de caja estable en relación con el beneficio neto.",
+    kind: "interpretation", evidenceIds: ["change.operatingCashFlow", "accounts.2024-12-31.fcfToProfit", "accounts.2025-12-31.fcfToProfit"] };
+  assert.ok(logic.validateAnalysisAnswer(result, facts, "analyze"));
+  result.summary.evidenceIds = ["change.operatingCashFlow", "accounts.2025-12-31.fcfToProfit"];
+  assert.throws(() => logic.validateAnalysisAnswer(result, facts, "analyze"), /fcfToProfit/);
+});
+test("thesis review must address the author and link improvements to actual notes", () => {
+  const facts = [...logic.buildAnalysisSnapshot(makeData()).facts, { id: "thesis.reason", label: "Tesis", value: "Hipótesis", origin: "personal", unit: "" }];
+  const generic = answer("review");
+  assert.throws(() => logic.validateAnalysisAnswer(generic, facts, "review"), /Revisión genérica/);
+  const personal = answer("review");
+  personal.summary = { text: "En tu tesis falta comprobar la conversión de caja.", kind: "limitation", evidenceIds: ["thesis.reason", "scope.methods"] };
+  for (const section of personal.sections) for (const item of section.items) item.evidenceIds = ["thesis.reason", "scope.methods"];
+  assert.ok(logic.validateAnalysisAnswer(personal, facts, "review"));
+  personal.sections.find(s => s.key === "mejoras").items[0].evidenceIds = ["scope.methods"];
+  assert.throws(() => logic.validateAnalysisAnswer(personal, facts, "review"), /Contraste/);
+});
+test("a user's incorrect premise quoted before a refutation is not treated as the analyst's trend claim", () => {
+  const facts = [...logic.buildAnalysisSnapshot(makeData()).facts, { id: "thesis.reason", label: "Tesis", value: "La caja mejora", origin: "personal", unit: "" }];
+  const result = { summary: { text: "En tu tesis, asumes que el flujo libre de caja mejora, pero el último flujo libre de caja es negativo.",
+    kind: "interpretation", evidenceIds: ["thesis.reason", "accounts.2025-12-31.freeCashFlow"] },
+    sections: logic.SECTION_KEYS.review.map(key => ({ key, items: [] })) };
+  assert.ok(logic.validateAnalysisAnswer(result, facts, "review"));
+  result.summary.text = "En tu tesis, asumes que el flujo libre de caja empeora, pero el flujo libre de caja mejora.";
+  assert.throws(() => logic.validateAnalysisAnswer(result, facts, "review"), /Tendencia/);
+});
+test("thesis must be nonempty, dated and bounded; unknown private fields are stripped", () => {
+  const thesis = { notes: { reason: "Mi hipótesis", advantage: "", watch: "", invalidate: "" }, updatedAt: "2026-11-18", secret: "must-not-send" };
+  assert.equal(logic.parseSavedThesis(thesis).secret, undefined);
+  assert.throws(() => logic.parseSavedThesis({ ...thesis, notes: { ...thesis.notes, reason: "" } }));
+  assert.throws(() => logic.parseSavedThesis({ ...thesis, updatedAt: "invalid" }));
+  assert.throws(() => logic.parseSavedThesis({ ...thesis, notes: { ...thesis.notes, reason: "a".repeat(4001) } }));
+});
+
+function model(fetch) {
+  return load("src/lib/fundamentalAnalystModel.ts", { fetch, require: id => id === "./fundamentalAnalysis" ? logic : require(id) });
+}
+const providerResponse = a => new Response(JSON.stringify({
+  modelVersion: "test-model", candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(a) }] } }],
+}));
+test("model request is independent, server-key-only and repair is bounded", async () => {
+  const calls = [];
+  const bad = answer(); bad.summary.evidenceIds = ["invented"];
+  const generate = model(async (url, init) => {
+    calls.push({ url, init });
+    return providerResponse(calls.length === 1 ? bad : answer());
+  }).generateFundamentalAnalysis;
+  const result = await generate({ snapshot: logic.buildAnalysisSnapshot(makeData()), action: "analyze" });
+  assert.equal(calls.length, 2);
+  assert.equal(result.attempts, 2);
+  assert.ok(!calls[0].url.includes("TEST-NOT-REAL"));
+  const body = JSON.parse(calls[0].init.body);
+  const content = JSON.parse(body.contents[0].parts[0].text);
+  assert.equal(content.personalThesis, null);
+  assert.equal(content.draftToRepair, null);
+  const repairContent = JSON.parse(JSON.parse(calls[1].init.body).contents[0].parts[0].text);
+  assert.equal(JSON.parse(repairContent.draftToRepair).summary.evidenceIds[0], "invented");
+  assert.ok(repairContent.validationFeedback.includes("Corrige el borrador"));
+  assert.equal(content.snapshot.facts.some(f => f.id.startsWith("thesis.")), false);
+});
+test("unverifiable output and quota errors never produce fallback invented answers", async () => {
+  let calls = 0;
+  const invalid = model(async () => { calls++; return providerResponse({}); }).generateFundamentalAnalysis;
+  await assert.rejects(invalid({ snapshot: logic.buildAnalysisSnapshot(makeData()), action: "analyze" }), /AI_UNVERIFIED/);
+  assert.equal(calls, 2);
+  const limited = model(async () => new Response("", { status: 429 })).generateFundamentalAnalysis;
+  await assert.rejects(limited({ snapshot: logic.buildAnalysisSnapshot(makeData()), action: "analyze" }), /AI_PROVIDER_LIMIT/);
+});
+
+function routeHarness() {
+  const sessions = load("src/lib/fundamentalAnalysisSessions.ts");
+  let modelCalls = 0;
+  const route = load("src/app/api/ai/fundamentals/route.ts", { require: id => ({
+    "next/server": { NextResponse: Response },
+    "@/lib/fundamentalsServer": { loadFundamentals: async () => ({ data: makeData() }) },
+    "@/lib/marketRiskServer": { loadMarketRisk: async () => { throw new Error("Unavailable"); } },
+    "@/lib/fundamentalAnalysis": logic,
+    "@/lib/fundamentalAnalysisSessions": sessions,
+    "@/lib/fundamentalConversationRepository": {
+      saveAnalystConversation: async () => {},
+      restoreAnalystConversation: async () => null,
+      deleteAnalystConversation: async () => {},
+    },
+    "@/lib/fundamentalAnalystModel": { generateFundamentalAnalysis: async input => {
+      modelCalls++;
+      return { answer: answer(input.action), model: "test" };
+    } },
+  })[id] || require(id) });
+  const req = (body, headers = {}) => ({ nextUrl: new URL("http://localhost/api/ai/fundamentals"), headers: new Headers(headers), text: async () => JSON.stringify(body) });
+  return { route, req, sessions, calls: () => modelCalls };
+}
+test("API loads financial values itself and refuses thesis in independent analysis", async () => {
+  const { route, req, calls } = routeHarness();
+  const bad = await route.POST(req({ ticker: "TEST", period: "annual", action: "analyze", thesis: { reason: "agree" } }));
+  assert.equal(bad.status, 400);
+  assert.equal(calls(), 0);
+  const good = await route.POST(req({ ticker: "TEST", period: "annual", action: "analyze", history: [{ revenue: 999999 }] }));
+  assert.equal(good.status, 200);
+  const data = await good.json();
+  assert.equal(data.thesisIncluded, false);
+  assert.equal(data.snapshot.facts.find(f => f.id === "accounts.2025-12-31.revenue").value, 120);
+});
+test("API enforces explicit thesis consent and company isolation", async () => {
+  const { route, req } = routeHarness();
+  const created = await (await route.POST(req({ ticker: "TEST", period: "annual", action: "analyze" }))).json();
+  const base = { ticker: "TEST", period: "annual", sessionId: created.sessionId };
+  assert.equal((await route.POST(req({ ...base, action: "review" }))).status, 400);
+  assert.equal((await route.POST(req({ ...base, ticker: "OTHER", action: "chat", question: "Hola" }))).status, 409);
+  assert.equal((await route.POST(req({ ...base, action: "chat", question: "Hola", thesis: {} }))).status, 400);
+  const thesis = { notes: { reason: "Mi tesis", advantage: "", watch: "", invalidate: "" }, updatedAt: "2026-11-18" };
+  const review = await route.POST(req({ ...base, action: "review", thesisConsent: true, thesis }));
+  assert.equal(review.status, 200);
+  assert.equal((await review.json()).thesisIncluded, true);
+});
+test("API rejects cross-origin, oversized and expired sessions without model calls", async () => {
+  const { route, req, calls } = routeHarness();
+  const base = { ticker: "TEST", period: "annual", action: "analyze" };
+  assert.equal((await route.POST(req(base, { origin: "https://evil.example" }))).status, 403);
+  assert.equal((await route.POST(req({ ...base, extra: "x".repeat(25000) }))).status, 413);
+  assert.equal((await route.POST(req({ ...base, action: "chat", question: "Hola", sessionId: "unknown" }))).status, 410);
+  assert.equal(calls(), 0);
+});
+test("same-origin browser requests work when Next exposes its bind address", async () => {
+  const { route, req } = routeHarness();
+  const request = req({ ticker: "TEST", period: "annual", action: "analyze" }, {
+    origin: "http://localhost:3000", host: "localhost:3000", "x-forwarded-proto": "http",
+  });
+  request.nextUrl = new URL("http://0.0.0.0:3000/api/ai/fundamentals");
+  assert.equal((await route.POST(request)).status, 200);
+});
+test("busy sessions stay locked when a concurrent request is refused", async () => {
+  const { route, req, sessions } = routeHarness();
+  const session = sessions.createAnalystSession(logic.buildAnalysisSnapshot(makeData()));
+  const response = await route.POST(req({ ticker: "TEST", period: "annual", action: "chat", question: "Hola", sessionId: session.id }));
+  assert.equal(response.status, 409);
+  assert.equal(session.busy, true);
+});
+test("local provider budget limits simultaneous and hourly usage", () => {
+  const { reserveAnalystCall } = load("src/lib/fundamentalAnalysisSessions.ts");
+  const releases = Array.from({ length: 3 }, () => reserveAnalystCall());
+  assert.throws(() => reserveAnalystCall(), /AI_LOCAL_LIMIT/);
+  releases.forEach(release => { release(); release(); });
+  for (let i = 0; i < 57; i++) reserveAnalystCall()();
+  assert.throws(() => reserveAnalystCall(), /AI_LOCAL_LIMIT/);
+});

@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import { TrendingUp, Percent, Activity } from "lucide-react";
 import { FundamentalHistoryPoint, HistoricalMedians } from "@/types/fundamentals";
+import MarginOverview from "./MarginOverview";
 
 type MarginMetric =
   | "grossMargin"
@@ -118,6 +119,10 @@ export default function MarginsChart({ history, medians }: MarginsChartProps) {
     : null;
 
   return (
+    <div className="space-y-3">
+    <MarginOverview history={history} />
+    <details className="rounded-xl border border-white/10 p-3 text-xs">
+    <summary className="cursor-pointer text-zinc-200">Detalle de márgenes, ROE y ROIC</summary>
     <div className="p-3.5 sm:p-4 rounded-xl bg-[#080b11]/90 border border-white/[0.08] backdrop-blur-md space-y-3.5 font-mono">
       {/* 1. Cabecera con Conmutador de Métrica de Margen */}
       <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-white/[0.05]">
@@ -165,7 +170,7 @@ export default function MarginsChart({ history, medians }: MarginsChartProps) {
 
           {medianVal != null && (
             <span className="text-[10px] text-zinc-400 hidden sm:inline">
-              (Mediana 5A: <span className="text-zinc-200 font-bold">{medianVal.toFixed(1)}%</span>)
+              (Mediana disponible: <span className="text-zinc-200 font-bold">{medianVal.toFixed(1)}%</span>)
             </span>
           )}
 
@@ -351,6 +356,9 @@ export default function MarginsChart({ history, medians }: MarginsChartProps) {
           Histórico publicado
         </span>
       </div>
+    </div>
+    <p className="mt-2 text-[11px] text-zinc-500">ROE/ROIC: saldos medios de apertura y cierre cuando existen; si falta apertura, saldo de cierre. En trimestral se anualiza el flujo ×4, no es rentabilidad anual observada. El ROE puede aumentar por deuda o menor patrimonio. No se estima un coste de capital. Histórico: {history.length} períodos disponibles, sin completar años ausentes.</p>
+    </details>
     </div>
   );
 }

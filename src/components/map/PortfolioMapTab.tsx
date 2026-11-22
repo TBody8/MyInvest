@@ -140,11 +140,11 @@ export default function PortfolioMapTab({
     const effTacTotal = tVal + simTac;
     const effTotal = effLpTotal + effTacTotal + uVal;
 
-    const lpPct = effTotal > 0 ? Number(((effLpTotal / effTotal) * 100).toFixed(1)) : 80;
-    const tacPct = effTotal > 0 ? Number(((effTacTotal / effTotal) * 100).toFixed(1)) : 20;
+    const lpPct = effTotal > 0 ? Number(((effLpTotal / effTotal) * 100).toFixed(1)) : 0;
+    const tacPct = effTotal > 0 ? Number(((effTacTotal / effTotal) * 100).toFixed(1)) : 0;
 
-    const sInLp = effLpTotal > 0 ? Number(((effSueloTotal / effLpTotal) * 100).toFixed(1)) : 70;
-    const cInLp = effLpTotal > 0 ? Number(((effConvTotal / effLpTotal) * 100).toFixed(1)) : 30;
+    const sInLp = effLpTotal > 0 ? Number(((effSueloTotal / effLpTotal) * 100).toFixed(1)) : 0;
+    const cInLp = effLpTotal > 0 ? Number(((effConvTotal / effLpTotal) * 100).toFixed(1)) : 0;
 
     return {
       largoPlazoPositions: lp,
@@ -176,7 +176,7 @@ export default function PortfolioMapTab({
             </h2>
           </div>
           <p className="text-[10px] text-zinc-500 font-sans mt-0.5">
-            Filosofía Abel Castro: Las 2 Bolsas (80/20) y el Suelo de Índices (60/40)
+            Dos bolsas · Porcentajes actuales; Suelo y Convicción se expresan sobre el largo plazo
           </p>
         </div>
 
@@ -388,7 +388,7 @@ export default function PortfolioMapTab({
 
                   <div className="text-right">
                     <span className="text-sm font-bold text-white tabular-nums">{formatEur(largoPlazoTotal)}</span>
-                    <span className="text-[9px] text-zinc-500 block">Objetivo Abel: 70% - 80%</span>
+                    <span className="text-[9px] text-zinc-500 block">Peso actual sobre la cartera</span>
                   </div>
                 </div>
 
@@ -415,8 +415,8 @@ export default function PortfolioMapTab({
                     />
                   </div>
                   <div className="text-[9px] text-zinc-500 flex justify-between">
-                    <span>Objetivo Abel: 60% - 70%</span>
-                    <span>Objetivo Abel: 30% - 40%</span>
+                    <span>% dentro del largo plazo</span>
+                    <span>Referencia de lectura: 60/40, no peso actual</span>
                   </div>
                 </div>
 

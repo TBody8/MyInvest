@@ -3,6 +3,7 @@ import prisma from "@/lib/db";
 import { parseTradingStatement } from "@/lib/revolutCsv";
 import { PurchaseValidationError, readLedger } from "@/lib/revolutAccounting";
 import { createHash } from "crypto";
+import { fetchNativeQuote } from "@/lib/quotes";
 
 export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
@@ -10,6 +11,13 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     if (typeof body.csv !== "string" || body.csv.length > 5_000_000) throw new PurchaseValidationError("CSV no válido o demasiado grande");
     const positions = parseTradingStatement(body.csv);
+    const unresolvedTickers: string[] = [];
+    // Validate outside the transaction: provider failures must never erase trades
+    // or hold the SQLite write lock while waiting for the network.
+    await Promise.all([...positions].filter(([, p]) => p.quantity > 1e-10).map(async ([ticker]) => {
+      try { await fetchNativeQuote(ticker); }
+      catch { unresolvedTickers.push(ticker); }
+    }));
     const hash = createHash("sha256").update(body.csv).digest("hex");
     const importedTickers = await prisma.$transaction(async tx => {
       const key = `revolut-import:${hash}`;
@@ -21,12 +29,23 @@ export async function POST(request: NextRequest) {
           throw new PurchaseValidationError(`Hay compras de ${ticker} posteriores al extracto; importa uno actualizado`);
         }
         // Keep the previous record and full imported trade details for reconciliation.
+        const lastTrade = p.trades[p.trades.length - 1];
+        const previousInstrument = previous ? readLedger(previous).instrument : undefined;
+        const importedIsin = p.trades.find(t => t.isin)?.isin;
+        const changedIdentity = importedIsin && previousInstrument?.isin && importedIsin !== previousInstrument.isin;
+        if (changedIdentity) {
+          await tx.appSetting.deleteMany({ where: { key: `market-symbol:${ticker}` } });
+        }
+        const instrument = { isin: importedIsin || previousInstrument?.isin,
+          name: p.trades.find(t => t.name)?.name || (changedIdentity ? undefined : previousInstrument?.name),
+          exchange: lastTrade.exchange || (changedIdentity ? undefined : previousInstrument?.exchange),
+          currency: lastTrade.currency };
         const notes = JSON.stringify({ version: 2, baseline: { quantity: p.quantity, costEur: p.quantity * p.averagePrice },
-          purchases: [], importedTrades: p.trades, sourceHash: hash, legacyNotes: previous?.notes || null });
+          purchases: [], importedTrades: p.trades, instrument, sourceHash: hash, legacyNotes: previous?.notes || null });
         if (p.quantity > 1e-10) {
           await tx.revolutPosition.upsert({ where: { ticker },
-            create: { ticker, quantity: p.quantity, averagePrice: p.averagePrice, notes },
-            update: { quantity: p.quantity, averagePrice: p.averagePrice, notes } });
+            create: { ticker, quantity: p.quantity, averagePrice: p.averagePrice, name: instrument.name, notes },
+            update: { quantity: p.quantity, averagePrice: p.averagePrice, ...(instrument.name ? { name: instrument.name } : {}), notes } });
           tickers.push(ticker);
         } else {
           await tx.appSetting.upsert({ where: { key: `revolut-closed:${hash}:${ticker}` },
@@ -37,8 +56,9 @@ export async function POST(request: NextRequest) {
       await tx.appSetting.create({ data: { key, value: JSON.stringify({ importedAt: new Date().toISOString(), tickers }) } });
       return tickers;
     });
-    return NextResponse.json({ success: true, importedCount: importedTickers.length, importedTickers,
-      message: importedTickers.length ? `${importedTickers.length} posiciones conciliadas con el extracto completo.` : "Este extracto ya estaba importado o solo contiene posiciones cerradas." });
+    const warning = unresolvedTickers.length ? ` Cotización pendiente de revisar: ${unresolvedTickers.sort().join(", ")}. Las operaciones se han conservado.` : "";
+    return NextResponse.json({ success: true, importedCount: importedTickers.length, importedTickers, unresolvedTickers,
+      message: (importedTickers.length ? `${importedTickers.length} posiciones conciliadas con el extracto completo.` : "Este extracto ya estaba importado o solo contiene posiciones cerradas.") + warning });
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Error al importar" }, { status: error instanceof PurchaseValidationError || error instanceof SyntaxError ? 400 : 500 });
   }

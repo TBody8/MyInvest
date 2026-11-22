@@ -48,6 +48,7 @@ export interface PositionLedger {
   version: 2;
   baseline: { quantity: number; costEur: number };
   purchases: RecordedPurchase[];
+  instrument?: { isin?: string; name?: string; exchange?: string; currency?: string };
   importedTrades?: Array<{ date: string; executedAt: string; ticker: string; type: "BUY" | "SELL"; totalEur: number }>;
   legacyNotes?: string | null;
   corrections?: Array<{ date: string; quantity: number; averagePrice: number }>;

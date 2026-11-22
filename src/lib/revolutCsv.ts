@@ -26,7 +26,7 @@ function amount(text: string): number {
   return Number(clean);
 }
 
-export interface ImportedTrade { date: string; executedAt: string; ticker: string; type: "BUY" | "SELL"; quantity: number; totalEur: number; currency: string; fxRate: number }
+export interface ImportedTrade { date: string; executedAt: string; ticker: string; type: "BUY" | "SELL"; quantity: number; totalEur: number; currency: string; fxRate: number; isin?: string; name?: string; exchange?: string }
 
 export function parseTradingStatement(text: string): Map<string, { quantity: number; averagePrice: number; trades: ImportedTrade[] }> {
   const [header, ...rows] = parseCsv(text);
@@ -40,6 +40,9 @@ export function parseTradingStatement(text: string): Map<string, { quantity: num
   const currencyCol = column(/currency|divisa/);
   const fxCol = column(/fx|cambio/);
   const dateCol = column(/^date$|fecha/);
+  const isinCol = column(/^isin$/);
+  const nameCol = column(/^name$|company|instrument name|nombre/);
+  const exchangeCol = column(/^exchange$|market|bolsa|mercado/);
   if ([tickerCol, typeCol, qtyCol, totalCol, currencyCol, dateCol].some(x => x < 0)) throw new PurchaseValidationError("Importa el Trading Account Statement con fecha, ticker, tipo, cantidad, importe y divisa");
   const trades: ImportedTrade[] = [];
   for (const [i, row] of rows.entries()) {
@@ -62,13 +65,19 @@ export function parseTradingStatement(text: string): Map<string, { quantity: num
     }
     const executed = new Date(row[dateCol]);
     if (!Number.isFinite(executed.getTime())) throw new PurchaseValidationError(`Fecha inválida en fila ${i + 2}`);
-    trades.push({ ticker, date, executedAt: executed.toISOString(), type: isSell ? "SELL" : "BUY", quantity, totalEur: total / fxRate, currency, fxRate });
+    const isin = row[isinCol]?.trim().toUpperCase() || undefined;
+    if (isin && !/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isin)) throw new PurchaseValidationError(`ISIN inválido en fila ${i + 2}`);
+    trades.push({ ticker, date, executedAt: executed.toISOString(), type: isSell ? "SELL" : "BUY", quantity, totalEur: total / fxRate, currency, fxRate,
+      isin, name: row[nameCol]?.trim() || undefined, exchange: row[exchangeCol]?.trim() || undefined });
   }
   if (!trades.length) throw new PurchaseValidationError("No se encontraron compras o ventas");
   trades.sort((a, b) => a.executedAt.localeCompare(b.executedAt));
   const positions = new Map<string, { quantity: number; averagePrice: number; trades: ImportedTrade[] }>();
   for (const trade of trades) {
     const p = positions.get(trade.ticker) || { quantity: 0, averagePrice: 0, trades: [] };
+    if (trade.isin && p.trades.some(t => t.isin && t.isin !== trade.isin)) {
+      throw new PurchaseValidationError(`El ticker ${trade.ticker} corresponde a varios ISIN; revisa el extracto`);
+    }
     if (trade.type === "SELL") {
       if (trade.quantity > p.quantity + 1e-9) throw new PurchaseValidationError(`El extracto no contiene las compras previas de ${trade.ticker}; importa el historial completo`);
       p.quantity = Math.max(0, p.quantity - trade.quantity);

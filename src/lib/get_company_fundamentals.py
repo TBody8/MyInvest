@@ -1,6 +1,7 @@
 import sys
 import json
 import warnings
+from pathlib import Path
 from datetime import datetime, timezone
 import pandas as pd
 import yfinance as yf
@@ -18,19 +19,20 @@ def optional(call, default=None):
         return default
 
 
-def get_company_fundamentals(raw_ticker, period_type='annual'):
+def get_company_fundamentals(raw_ticker, period_type='annual', section='full', shared_ticker=None):
     ticker = raw_ticker.split('_')[0].strip().upper()
-    mapping = {'IUSQ': 'IUSQ.DE', '6AQQ': '6AQQ.DE', 'IS3N': 'IS3N.DE', 'IUSN': 'IUSN.DE', 'QDVE': 'QDVE.DE'}
+    mapping = json.loads(Path(__file__).with_name('marketSymbols.json').read_text())
     symbol = mapping.get(ticker, ticker)
     try:
-        t = yf.Ticker(symbol)
+        t = shared_ticker if shared_ticker is not None else yf.Ticker(symbol)
         info = t.info or {}
         if not info or not (info.get('shortName') or info.get('longName')):
             return {'error': 'No se han encontrado datos de esta empresa', 'ticker': ticker}
         quarterly = period_type in ('quarterly', 'ttm')
-        fin = t.quarterly_financials if quarterly else t.financials
-        cf = t.quarterly_cashflow if quarterly else t.cashflow
-        bs = t.quarterly_balance_sheet if quarterly else t.balance_sheet
+        with_statements = section in ('full', 'core')
+        fin = (t.quarterly_financials if quarterly else t.financials) if with_statements else pd.DataFrame()
+        cf = (t.quarterly_cashflow if quarterly else t.cashflow) if with_statements else pd.DataFrame()
+        bs = (t.quarterly_balance_sheet if quarterly else t.balance_sheet) if with_statements else pd.DataFrame()
         columns = sorted([c for c in fin.columns if value(fin, ['Total Revenue', 'Operating Revenue'], c) is not None]) if fin is not None else []
         history = []
         for idx, col in enumerate(columns):
@@ -46,13 +48,13 @@ def get_company_fundamentals(raw_ticker, period_type='annual'):
                 # Month/year avoids mislabelling fiscal quarters as calendar quarters.
                 label = col.strftime('%m/%y') if quarterly else col.strftime('%m/%Y')
             history.append(financial_point(fin, cf, bs, dates, label, annualized=period_type != 'quarterly'))
-        history = add_yoy(history)[-6:]
+        history = add_yoy(history)
         margin_fields = ['grossMargin', 'ebitdaMargin', 'operatingMargin', 'netMargin', 'fcfMargin', 'roe', 'roic', 'cashConversion', 'capexCoverage', 'currentRatio', 'netDebtToEbitda']
         medians = {key: number(pd.Series([p[key] for p in history if p[key] is not None], dtype=float).median()) for key in margin_fields}
 
         forecasts = []
         # TTM observations have no directly comparable quarterly consensus.
-        if period_type != 'ttm' and info.get('financialCurrency') == info.get('currency'):
+        if section in ('full', 'estimates') and period_type != 'ttm' and info.get('financialCurrency') == info.get('currency'):
             rev_est = optional(lambda: t.revenue_estimate)
             earn_est = optional(lambda: t.earnings_estimate)
             periods = [('0y', 'Ejercicio actual (E)'), ('+1y', 'Ejercicio siguiente (E)')] if period_type == 'annual' else [('0q', 'Trimestre actual (E)'), ('+1q', 'Trimestre siguiente (E)')]
@@ -81,12 +83,13 @@ def get_company_fundamentals(raw_ticker, period_type='annual'):
         valuation.update(dividendYield=dy * 100 if dy is not None else None,
                          recommendationKey=(info.get('recommendationKey') or 'N/D').upper(),
                          numberOfAnalystOpinions=info.get('numberOfAnalystOpinions'))
-        historical_multiples = historical_valuation_measures(optional(lambda: t.get_valuation_measures()))
+        historical_multiples = historical_valuation_measures(optional(lambda: t.get_valuation_measures())) if section in ('full', 'valuation') else []
         return {
             'profile': {'ticker': ticker, 'symbol': symbol, 'name': info.get('longName') or info.get('shortName'),
                 'sector': info.get('sector') or ('ETF / Fondo' if info.get('quoteType') == 'ETF' else 'N/D'),
                 'industry': info.get('industry') or info.get('category') or 'N/D', 'country': info.get('country'),
                 'website': info.get('website'), 'currency': info.get('currency') or None,
+                'businessDescription': info.get('longBusinessSummary') or None,
                 'financialCurrency': info.get('financialCurrency') or None,
                 'currentPrice': number(info.get('currentPrice') or info.get('regularMarketPrice')),
                 'changePercent': number(info.get('regularMarketChangePercent')), 'marketCap': number(info.get('marketCap')),
@@ -100,4 +103,12 @@ def get_company_fundamentals(raw_ticker, period_type='annual'):
 
 
 if __name__ == '__main__':
-    print(json.dumps(get_company_fundamentals(sys.argv[1] if len(sys.argv) > 1 else 'NVDA', sys.argv[2] if len(sys.argv) > 2 else 'annual'), ensure_ascii=False, allow_nan=False))
+    symbol = sys.argv[1] if len(sys.argv) > 1 else 'NVDA'
+    period = sys.argv[2] if len(sys.argv) > 2 else 'annual'
+    section = sys.argv[3] if len(sys.argv) > 3 else 'full'
+    if period == 'quarterly_bundle':
+        shared = yf.Ticker(symbol)
+        result = {p: get_company_fundamentals(symbol, p, 'core', shared) for p in ('quarterly', 'ttm')}
+    else:
+        result = get_company_fundamentals(symbol, period, section)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False))

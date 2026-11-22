@@ -1,3 +1,6 @@
+import prisma from "./db";
+import marketSymbols from "./marketSymbols.json";
+
 // Market prices retain their currency until explicitly converted to EUR.
 export interface QuoteData {
   price: number;
@@ -12,11 +15,17 @@ export interface QuoteData {
 const nativeCache = new Map<string, QuoteData>();
 const fxCache = new Map<string, { rate: number; timestamp: number }>();
 const TTL = 60_000;
-const SYMBOLS: Record<string, string> = { IUSQ: "IUSQ.DE", "6AQQ": "6AQQ.DE", IS3N: "IS3N.DE", IUSN: "IUSN.DE", QDVE: "QDVE.DE" };
+const SYMBOLS: Record<string, string> = marketSymbols;
 
 export function normalizeTicker(ticker: string): string {
   const clean = ticker.trim().toUpperCase().split("_")[0];
   return SYMBOLS[clean] || clean;
+}
+
+export async function resolveMarketSymbol(ticker: string): Promise<string> {
+  const clean = ticker.trim().toUpperCase().split("_")[0];
+  const saved = await prisma.appSetting.findUnique({ where: { key: `market-symbol:${clean}` } });
+  return saved?.value || normalizeTicker(clean);
 }
 
 export function clearQuoteCache(): void {
@@ -36,7 +45,7 @@ async function chart(symbol: string, query: string) {
 }
 
 export async function fetchNativeQuote(ticker: string): Promise<QuoteData> {
-  const symbol = normalizeTicker(ticker);
+  const symbol = await resolveMarketSymbol(ticker);
   const cached = nativeCache.get(symbol);
   if (cached && Date.now() - cached.timestamp < TTL) return cached;
   const { meta } = await chart(symbol, "interval=1d&range=1d");
@@ -91,7 +100,8 @@ export async function fetchLiveQuote(ticker: string): Promise<QuoteData> {
 
 export async function fetchMultipleQuotes(tickers: string[]): Promise<Map<string, QuoteData>> {
   const map = new Map<string, QuoteData>();
-  await Promise.all(tickers.map(async (ticker) => {
+  // A single missing quote must not discard the quotes for all other holdings.
+  await Promise.allSettled(tickers.map(async (ticker) => {
     const q = await fetchLiveQuote(ticker);
     map.set(ticker.toUpperCase(), q);
     map.set(normalizeTicker(ticker), q);

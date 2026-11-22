@@ -3,6 +3,7 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from "react";
 import { T212Position } from "@/types/trading212";
 import { formatEur, cleanTicker } from "@/lib/utils";
+import { packOrbit } from "@/lib/orbitLayout";
 import {
   ShieldCheck,
   Zap,
@@ -78,6 +79,16 @@ export default function PortfolioOrbitVisor2D({
 
   const [selectedNode, setSelectedNode] = useState<NodeData | null>(null);
   const [isClosingModal, setIsClosingModal] = useState<boolean>(false);
+  const [savedAllocations, setSavedAllocations] = useState<Array<{ ticker: string; type?: string; percentage: number }>>([]);
+  useEffect(() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem("ai_dca_advisor_fitintrade_cache") || "null");
+      const allocations = cached?.recommendation?.allocations;
+      setSavedAllocations(Array.isArray(allocations)
+        ? allocations.filter(a => typeof a.ticker === "string" && Number.isFinite(a.percentage) && a.percentage >= 0 && a.percentage <= 100)
+        : []);
+    } catch { setSavedAllocations([]); }
+  }, [simulationAmount]);
 
   // Arrastre con ratón / cursor
   const isDragging = useRef<boolean>(false);
@@ -130,25 +141,14 @@ export default function PortfolioOrbitVisor2D({
     if (simulationAmount <= 0) return {};
 
     // 1. Si existe recomendación real guardada del Asistente IA, usar los activos recomendados
-    if (typeof window !== "undefined") {
-      const cached = localStorage.getItem("ai_dca_advisor_fitintrade_cache");
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          const allocs = parsed?.recommendation?.allocations;
-          if (Array.isArray(allocs) && allocs.length > 0) {
-            const mapping: Record<string, number> = {};
-            allocs.forEach((a: any) => {
-              const t = a.type === "POLVORA_SECA" || a.ticker === "CASH" ? "RESERVA_TACTICA" : cleanTicker(a.ticker).toUpperCase();
-              mapping[t] = Math.round((a.percentage / 100) * simulationAmount);
-            });
-            if (!mapping["RESERVA_TACTICA"]) {
-              mapping["RESERVA_TACTICA"] = Math.round(simulationAmount * 0.2);
-            }
-            return mapping;
-          }
-        } catch {}
-      }
+    if (savedAllocations.length) {
+      const mapping: Record<string, number> = {};
+      savedAllocations.forEach(a => {
+        const ticker = a.type === "POLVORA_SECA" || a.ticker === "CASH" ? "RESERVA_TACTICA" : cleanTicker(a.ticker).toUpperCase();
+        mapping[ticker] = Math.round((a.percentage / 100) * simulationAmount);
+      });
+      if (!mapping.RESERVA_TACTICA) mapping.RESERVA_TACTICA = Math.round(simulationAmount * 0.2);
+      return mapping;
     }
 
     // 2. Si no hay análisis de IA previo, calcular dinámicamente por déficit de peso:
@@ -179,32 +179,24 @@ export default function PortfolioOrbitVisor2D({
       [targetConvTicker]: Math.round(simulationAmount * 0.2),
       RESERVA_TACTICA: Math.round(simulationAmount * 0.2),
     };
-  }, [simulationAmount, sueloPositions, conviccionPositions]);
+  }, [simulationAmount, sueloPositions, conviccionPositions, savedAllocations]);
 
-  // Cálculo de nodos y posiciones espaciales en 2D (Canvas virtual de 850 x 520)
-  const nodes = useMemo<NodeData[]>(() => {
+  // Canvas and orbital boundaries grow with the number and size of holdings.
+  const layout = useMemo(() => {
     const result: NodeData[] = [];
     const effTotal = totalValue > 0 ? totalValue : 1000;
 
     const calcRadius = (val: number) => {
-      return Math.max(20, Math.min(50, Math.round(15 + Math.sqrt(val) * 1.75)));
+      return Math.max(32, Math.min(54, Math.round(20 + Math.sqrt(val) * 1.75)));
     };
 
-    // 1. CLUSTER: EL SUELO (Centro orbital ~ 195, 260)
-    const sueloCenter = { x: 195, y: 260 };
-    const sueloOffsets = [
-      { dx: -35, dy: -35 },
-      { dx: 45, dy: 35 },
-      { dx: -45, dy: 45 },
-      { dx: 40, dy: -40 },
-    ];
-    sueloPositions.forEach((pos, i) => {
+    // Coordinates are assigned by the packer after duplicate holdings merge.
+    sueloPositions.forEach((pos) => {
       const clean = cleanTicker(pos.ticker);
       const baseVal = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
       const simDelta = (simulatedAllocation as any)[clean] || 0;
       const val = baseVal + simDelta;
       const weight = Number(((val / effTotal) * 100).toFixed(1));
-      const off = sueloOffsets[i % sueloOffsets.length];
 
       result.push({
         pos,
@@ -213,30 +205,20 @@ export default function PortfolioOrbitVisor2D({
         val: baseVal,
         weight,
         bag: "suelo",
-        x: sueloCenter.x + off.dx,
-        y: sueloCenter.y + off.dy,
+        x: 0,
+        y: 0,
         r: calcRadius(val),
         isSimulatedReceiver: simDelta > 0,
         simulatedDelta: simDelta,
       });
     });
 
-    // 2. CLUSTER: CONVICCIONES A LARGO PLAZO (Centro orbital ~ 375, 260)
-    // Offset de NFLX bajado a dy=-38 para garantizar separación total con el título superior
-    const convCenter = { x: 375, y: 260 };
-    const convOffsets = [
-      { dx: 0, dy: -38 }, // NFLX centrado abajo
-      { dx: 28, dy: 28 }, // NVDA
-      { dx: -35, dy: 45 }, // AVGO
-      { dx: 45, dy: -35 },
-    ];
-    conviccionPositions.forEach((pos, i) => {
+    conviccionPositions.forEach((pos) => {
       const clean = cleanTicker(pos.ticker);
       const baseVal = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
       const simDelta = (simulatedAllocation as any)[clean] || 0;
       const val = baseVal + simDelta;
       const weight = Number(((val / effTotal) * 100).toFixed(1));
-      const off = convOffsets[i % convOffsets.length];
 
       result.push({
         pos,
@@ -245,8 +227,8 @@ export default function PortfolioOrbitVisor2D({
         val: baseVal,
         weight,
         bag: "conviccion",
-        x: convCenter.x + off.dx,
-        y: convCenter.y + off.dy,
+        x: 0,
+        y: 0,
         r: calcRadius(val),
         isNearLimit: weight >= 8.0,
         isSimulatedReceiver: simDelta > 0,
@@ -254,19 +236,10 @@ export default function PortfolioOrbitVisor2D({
       });
     });
 
-    // 3. CLUSTER: BOLSA TÁCTICA / SWING (Centro orbital ~ 650, 260)
-    const tacCenter = { x: 650, y: 260 };
-    const tacOffsets = [
-      { dx: -38, dy: -38 },
-      { dx: 38, dy: -35 },
-      { dx: -35, dy: 45 },
-      { dx: 42, dy: 40 },
-    ];
-    tacticaPositions.forEach((pos, i) => {
+    tacticaPositions.forEach((pos) => {
       const clean = cleanTicker(pos.ticker);
       const baseVal = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
       const weight = Number(((baseVal / effTotal) * 100).toFixed(1));
-      const off = tacOffsets[i % tacOffsets.length];
 
       result.push({
         pos,
@@ -275,8 +248,8 @@ export default function PortfolioOrbitVisor2D({
         val: baseVal,
         weight,
         bag: "tactica",
-        x: tacCenter.x + off.dx,
-        y: tacCenter.y + off.dy,
+        x: 0,
+        y: 0,
         r: calcRadius(baseVal),
       });
     });
@@ -290,9 +263,9 @@ export default function PortfolioOrbitVisor2D({
         val: simTacCash,
         weight: Number(((simTacCash / effTotal) * 100).toFixed(1)),
         bag: "tactica",
-        x: tacCenter.x,
-        y: tacCenter.y - 70,
-        r: Math.max(26, Math.round(16 + Math.sqrt(simTacCash) * 2.2)),
+        x: 0,
+        y: 0,
+        r: Math.min(50, Math.max(26, Math.round(16 + Math.sqrt(simTacCash) * 2.2))),
         isSimulatedReceiver: true,
         simulatedDelta: simTacCash,
         isTacticalReserve: true,
@@ -300,8 +273,7 @@ export default function PortfolioOrbitVisor2D({
     }
 
     // 5. CLUSTER: ÓRBITA DE ENTRADA / NUEVAS POR CLASIFICAR
-    const unclassCenter = { x: 460, y: 75 };
-    unclassifiedPositions.forEach((pos, i) => {
+    unclassifiedPositions.forEach((pos) => {
       const clean = cleanTicker(pos.ticker);
       const val = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
       const weight = Number(((val / effTotal) * 100).toFixed(1));
@@ -312,13 +284,72 @@ export default function PortfolioOrbitVisor2D({
         val,
         weight,
         bag: "unclassified",
-        x: unclassCenter.x + i * 65,
-        y: unclassCenter.y,
+        x: 0,
+        y: 0,
         r: calcRadius(val),
       });
     });
 
-    return result;
+    // Consolidated portfolios may contain the same instrument at both brokers.
+    // Show one bubble with summed value, not two overlapping duplicate keys.
+    const unique = new Map<string, NodeData>();
+    for (const node of result) {
+      const key = `${node.bag}:${node.ticker}`;
+      const previous = unique.get(key);
+      if (previous) {
+        previous.val += node.val;
+        previous.weight = Number(((previous.val + (previous.simulatedDelta || 0)) / effTotal * 100).toFixed(1));
+        previous.r = calcRadius(previous.val + (previous.simulatedDelta || 0));
+        previous.isNearLimit = previous.bag === "conviccion" && previous.weight >= 8;
+        if (previous.pos && node.pos) {
+          const quantity = previous.pos.quantity + node.pos.quantity;
+          const totalCost = (previous.pos.totalCost ?? previous.pos.averagePrice * previous.pos.quantity)
+            + (node.pos.totalCost ?? node.pos.averagePrice * node.pos.quantity);
+          previous.pos = { ...previous.pos, quantity, totalCost, currentValue: previous.val,
+            averagePrice: quantity > 0 ? totalCost / quantity : 0, ppl: previous.val - totalCost };
+        }
+      } else unique.set(key, { ...node });
+    }
+    const groups = {
+      suelo: [...unique.values()].filter(n => n.bag === "suelo"),
+      conviccion: [...unique.values()].filter(n => n.bag === "conviccion"),
+      tactica: [...unique.values()].filter(n => n.bag === "tactica"),
+      unclassified: [...unique.values()].filter(n => n.bag === "unclassified"),
+    };
+    const packed = Object.fromEntries(Object.entries(groups).map(([bag, items]) =>
+      [bag, packOrbit(items)])) as Record<keyof typeof groups, ReturnType<typeof packOrbit>>;
+    const gap = 35;
+    const sueloR = packed.suelo.radius;
+    const convR = packed.conviccion.radius;
+    const tacR = Math.max(110, packed.tactica.radius);
+    const lpR = sueloR + convR + gap / 2 + 20;
+    // Near-circular parent and horizontal overview on all screens.
+    // Preserve fit-to-view on mobile; users can zoom for individual positions.
+    const lpRy = lpR * 0.92;
+    const width = Math.max(lpR * 2 + tacR + Math.max(tacR, 180) + 112,
+      groups.unclassified.length ? packed.unclassified.radius * 2 + 48 : 0);
+    const occupiedWidth = lpR * 2 + 64 + tacR + Math.max(tacR, 180);
+    const lpX = (width - occupiedWidth) / 2 + lpR;
+    const tacX = lpX + lpR + 64 + tacR;
+    const top = groups.unclassified.length ? packed.unclassified.radius * 2 + 112 : 100;
+    const centerY = top + Math.max(lpRy, tacR);
+    const tacY = centerY;
+    const centers = {
+      suelo: { x: lpX - convR - gap / 2, y: centerY },
+      conviccion: { x: lpX + sueloR + gap / 2, y: centerY },
+      tactica: { x: tacX, y: tacY },
+      unclassified: { x: width / 2, y: packed.unclassified.radius + 64 },
+    };
+    for (const [bag, items] of Object.entries(groups)) {
+      const key = bag as keyof typeof groups;
+      items.forEach((node, i) => {
+        node.x = centers[key].x + packed[key].points[i].x;
+        node.y = centers[key].y + packed[key].points[i].y;
+      });
+    }
+    return { nodes: [...unique.values()], centers, packed, lpX, lpR, lpRy, tacR, centerY,
+      width,
+      height: Math.max(centerY + lpRy, tacY + tacR) + 40 };
   }, [
     positions,
     sueloPositions,
@@ -328,6 +359,7 @@ export default function PortfolioOrbitVisor2D({
     totalValue,
     simulatedAllocation,
   ]);
+  const { nodes } = layout;
 
   // Manejo de Pan 2D con ratón
   const handlePointerDown = (e: React.PointerEvent) => {
@@ -419,16 +451,18 @@ export default function PortfolioOrbitVisor2D({
   };
 
   // Porcentajes de las bolsas con simulación incluida
-  const simTacCash = (simulatedAllocation as any)["RESERVA_TACTICA"] || 0;
-  const effTacticaTotal = tacticaTotal + simTacCash;
-  const lpPct = totalValue > 0 ? ((largoPlazoTotal / totalValue) * 100).toFixed(1) : "80.0";
-  const tacPct = totalValue > 0 ? ((effTacticaTotal / totalValue) * 100).toFixed(1) : "20.0";
+  // The parent already includes the simulated tactical cash in this total.
+  const effTacticaTotal = tacticaTotal;
+  const lpPct = totalValue > 0 ? ((largoPlazoTotal / totalValue) * 100).toFixed(1) : "—";
+  const tacPct = totalValue > 0 ? ((effTacticaTotal / totalValue) * 100).toFixed(1) : "—";
+  const sueloPct = largoPlazoTotal > 0 ? (sueloTotal / largoPlazoTotal * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 }) : "—";
+  const conviccionPct = largoPlazoTotal > 0 ? (conviccionTotal / largoPlazoTotal * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 }) : "—";
 
   return (
     <div
       ref={containerRef}
       style={{ touchAction: "none" }}
-      className="w-full h-[480px] sm:h-[550px] relative select-none rounded-2xl overflow-hidden bg-[#070a10] border border-white/[0.08] font-mono"
+      className="w-full h-[380px] sm:h-[550px] relative select-none rounded-2xl overflow-hidden bg-[#070a10] border border-white/[0.08] font-mono"
       onWheel={handleWheel}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
@@ -443,15 +477,15 @@ export default function PortfolioOrbitVisor2D({
         <div className="px-2.5 py-1 rounded-lg bg-black/60 backdrop-blur-md border border-white/[0.08] text-[10px] text-zinc-400 flex items-center gap-2.5">
           <span className="flex items-center gap-1.5 text-sky-400">
             <span className="w-2 h-2 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.6)]" />
-            <span>Suelo ({sueloPositions.length})</span>
+            <span>Suelo ({nodes.filter(node => node.bag === "suelo").length})</span>
           </span>
           <span className="flex items-center gap-1.5 text-indigo-400">
             <span className="w-2 h-2 rounded-full bg-indigo-400 shadow-[0_0_8px_rgba(129,140,248,0.6)]" />
-            <span>Convicciones ({conviccionPositions.length})</span>
+            <span>Convicciones ({nodes.filter(node => node.bag === "conviccion").length})</span>
           </span>
           <span className="flex items-center gap-1.5 text-amber-400">
             <span className="w-2 h-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]" />
-            <span>Táctica ({tacticaPositions.length})</span>
+            <span>Táctica ({nodes.filter(node => node.bag === "tactica" && !node.isTacticalReserve).length})</span>
           </span>
         </div>
       </div>
@@ -487,7 +521,7 @@ export default function PortfolioOrbitVisor2D({
       {/* 3. LIENZO SVG 2D CON MALLA DE PUNTITOS VISIBLES CON PROFUNDIDAD */}
       <svg
         className="w-full h-full cursor-grab active:cursor-grabbing"
-        viewBox="0 0 850 520"
+        viewBox={`0 0 ${layout.width} ${layout.height}`}
         preserveAspectRatio="xMidYMid meet"
       >
         <defs>
@@ -521,7 +555,7 @@ export default function PortfolioOrbitVisor2D({
         {/* GRUPO CON TRANSFORMACIÓN PAN & ZOOM (MALLA DE PUNTOS SE MUEVE EN PROFUNDIDAD) */}
         <g
           transform={`translate(${viewTransform.x}, ${viewTransform.y}) scale(${viewTransform.zoom})`}
-          style={{ transformOrigin: "425px 260px", transition: isDragging.current ? "none" : "transform 0.05s ease-out" }}
+          style={{ transformOrigin: `${layout.width / 2}px ${layout.height / 2}px`, transition: isDragging.current ? "none" : "transform 0.05s ease-out" }}
         >
           {/* Malla de puntitos navegable con textura */}
           <rect x="-400" y="-300" width="1650" height="1120" fill="url(#grid-dots-visible)" />
@@ -530,11 +564,12 @@ export default function PortfolioOrbitVisor2D({
           {/* TERRITORIO 1: BOLSA DE LARGO PLAZO (~80% DEL PATRIMONIO)       */}
           {/* ============================================================== */}
           <g>
-            <circle cx="285" cy="260" r="215" fill="url(#glow-largo-plazo)" />
-            <circle
-              cx="285"
-              cy="260"
-              r="215"
+            <ellipse cx={layout.lpX} cy={layout.centerY} rx={layout.lpR} ry={layout.lpRy} fill="url(#glow-largo-plazo)" />
+            <ellipse
+              cx={layout.lpX}
+              cy={layout.centerY}
+              rx={layout.lpR}
+              ry={layout.lpRy}
               fill="none"
               stroke="#38bdf8"
               strokeOpacity="0.25"
@@ -543,28 +578,29 @@ export default function PortfolioOrbitVisor2D({
             />
 
             {/* Rótulo de la Bolsa 1 */}
-            <g transform="translate(130, 60)">
-              <rect x="0" y="0" width="310" height="24" rx="6" fill="#0c1322" stroke="rgba(56,189,248,0.3)" strokeWidth="1" />
-              <text x="12" y="16" fill="#38bdf8" fontSize="10" fontWeight="bold" fontFamily="monospace">
+            <g transform={`translate(${layout.lpX - 205}, ${layout.centerY - layout.lpRy - 44})`}>
+              <rect x="0" y="0" width="410" height="34" rx="8" fill="#0c1322" stroke="rgba(56,189,248,0.3)" strokeWidth="1" />
+              <text x="205" y="17" textAnchor="middle" dominantBaseline="middle" fill="#38bdf8" fontSize="14" fontWeight="bold" fontFamily="monospace">
                 BOLSA 1: LARGO PLAZO ({lpPct}%) · {formatEur(largoPlazoTotal)}
               </text>
             </g>
+            <text x={layout.lpX} y={layout.centerY - layout.lpRy + 6} textAnchor="middle" fill="#71717a" fontSize="10">Suelo y Convicción: % del largo plazo</text>
 
             {/* Sub-órbita A: EL SUELO con dinero total visible y despejado arriba */}
-            <circle cx="195" cy="260" r="115" fill="none" stroke="#34d399" strokeOpacity="0.2" strokeWidth="1" />
-            <g transform="translate(110, 126)">
-              <rect x="0" y="0" width="170" height="18" rx="4" fill="#09181a" stroke="rgba(52,211,153,0.3)" strokeWidth="0.8" />
-              <text x="10" y="12.5" fill="#34d399" fontSize="8" fontWeight="bold">
-                EL SUELO · {formatEur(sueloTotal)}
+            <circle cx={layout.centers.suelo.x} cy={layout.centers.suelo.y} r={layout.packed.suelo.radius} fill="none" stroke="#34d399" strokeOpacity="0.2" strokeWidth="1" />
+              <g transform={`translate(${layout.centers.suelo.x - 125}, ${layout.centers.suelo.y - layout.packed.suelo.radius - 36})`}>
+              <rect x="0" y="0" width="250" height="28" rx="6" fill="#09181a" stroke="rgba(52,211,153,0.3)" strokeWidth="0.8" />
+              <text x="125" y="14" textAnchor="middle" dominantBaseline="middle" fill="#34d399" fontSize="12" fontWeight="bold">
+                EL SUELO · {formatEur(sueloTotal)} · {sueloPct}%
               </text>
             </g>
 
             {/* Sub-órbita B: CONVICCIONES con dinero total visible y despejado arriba (SIN TAPAR A NFLX) */}
-            <circle cx="375" cy="260" r="95" fill="none" stroke="#818cf8" strokeOpacity="0.2" strokeWidth="1" />
-            <g transform="translate(290, 130)">
-              <rect x="0" y="0" width="170" height="18" rx="4" fill="#111224" stroke="rgba(129,140,248,0.3)" strokeWidth="0.8" />
-              <text x="10" y="12.5" fill="#818cf8" fontSize="8" fontWeight="bold">
-                CONVICCIÓN · {formatEur(conviccionTotal)}
+            <circle cx={layout.centers.conviccion.x} cy={layout.centers.conviccion.y} r={layout.packed.conviccion.radius} fill="none" stroke="#818cf8" strokeOpacity="0.2" strokeWidth="1" />
+            <g transform={`translate(${layout.centers.conviccion.x - 125}, ${layout.centers.conviccion.y - layout.packed.conviccion.radius - 36})`}>
+              <rect x="0" y="0" width="250" height="28" rx="6" fill="#111224" stroke="rgba(129,140,248,0.3)" strokeWidth="0.8" />
+              <text x="125" y="14" textAnchor="middle" dominantBaseline="middle" fill="#818cf8" fontSize="12" fontWeight="bold">
+                CONVICCIÓN · {formatEur(conviccionTotal)} · {conviccionPct}%
               </text>
             </g>
           </g>
@@ -573,11 +609,11 @@ export default function PortfolioOrbitVisor2D({
           {/* TERRITORIO 2: BOLSA TÁCTICA / SWING (~20% DEL PATRIMONIO)      */}
           {/* ============================================================== */}
           <g>
-            <circle cx="650" cy="260" r="140" fill="url(#glow-tactica)" />
+            <circle cx={layout.centers.tactica.x} cy={layout.centers.tactica.y} r={layout.tacR} fill="url(#glow-tactica)" />
             <circle
-              cx="650"
-              cy="260"
-              r="140"
+              cx={layout.centers.tactica.x}
+              cy={layout.centers.tactica.y}
+              r={layout.tacR}
               fill="none"
               stroke="#fbbf24"
               strokeOpacity="0.3"
@@ -586,9 +622,9 @@ export default function PortfolioOrbitVisor2D({
             />
 
             {/* Rótulo de la Bolsa 2 con anchura ampliada a 265px para no cortar el símbolo de € */}
-            <g transform="translate(520, 90)">
-              <rect x="0" y="0" width="265" height="24" rx="6" fill="#181308" stroke="rgba(251,191,36,0.35)" strokeWidth="1" />
-              <text x="10" y="16" fill="#fbbf24" fontSize="10" fontWeight="bold" fontFamily="monospace">
+            <g transform={`translate(${layout.centers.tactica.x - 180}, ${layout.centers.tactica.y - layout.tacR - 44})`}>
+              <rect x="0" y="0" width="360" height="34" rx="8" fill="#181308" stroke="rgba(251,191,36,0.35)" strokeWidth="1" />
+              <text x="180" y="17" textAnchor="middle" dominantBaseline="middle" fill="#fbbf24" fontSize="14" fontWeight="bold" fontFamily="monospace">
                 BOLSA 2: TÁCTICA ({tacPct}%) · {formatEur(effTacticaTotal)}
               </text>
             </g>
@@ -599,19 +635,18 @@ export default function PortfolioOrbitVisor2D({
           {/* ============================================================== */}
           {unclassifiedPositions.length > 0 && (
             <g>
-              <ellipse cx="460" cy="75" rx="110" ry="45" fill="url(#glow-unclassified)" />
-              <ellipse
-                cx="460"
-                cy="75"
-                rx="110"
-                ry="45"
+              <circle cx={layout.centers.unclassified.x} cy={layout.centers.unclassified.y} r={layout.packed.unclassified.radius} fill="url(#glow-unclassified)" />
+              <circle
+                cx={layout.centers.unclassified.x}
+                cy={layout.centers.unclassified.y}
+                r={layout.packed.unclassified.radius}
                 fill="none"
                 stroke="#c084fc"
                 strokeWidth="1.2"
                 strokeDasharray="3 3"
                 className="animate-pulse"
               />
-              <text x="385" y="45" fill="#c084fc" fontSize="9" fontWeight="bold">
+              <text x={layout.centers.unclassified.x} y={layout.centers.unclassified.y - layout.packed.unclassified.radius - 15} textAnchor="middle" fill="#c084fc" fontSize="9" fontWeight="bold">
                 NUEVAS PENDIENTES DE ASIGNAR
               </text>
             </g>
@@ -654,10 +689,10 @@ export default function PortfolioOrbitVisor2D({
 
             return (
               <g
-                key={`node-${node.ticker}`}
+                key={`node-${node.bag}-${node.ticker}`}
                 data-testid={`node-${node.ticker}`}
                 transform={`translate(${node.x}, ${node.y})`}
-                className={`cursor-pointer transition-all duration-500 hover:scale-105 asset-orbit-bubble ${
+                className={`cursor-pointer transition-opacity duration-200 hover:brightness-125 asset-orbit-bubble ${
                   isDimmed ? "opacity-55" : "opacity-100"
                 }`}
                 onClick={(e) => {
@@ -718,9 +753,9 @@ export default function PortfolioOrbitVisor2D({
                 {/* Línea 1: Ticker */}
                 <text
                   textAnchor="middle"
-                  dy={node.isTacticalReserve ? "-6" : "-5"}
+                  dy="-13"
                   fill="#ffffff"
-                  fontSize={node.r > 32 ? "11" : node.r > 24 ? "9" : "8"}
+                  fontSize={Math.min(14, (node.r * 1.55) / (node.ticker.length * 0.62))}
                   fontWeight="bold"
                   fontFamily="monospace"
                 >
@@ -730,9 +765,9 @@ export default function PortfolioOrbitVisor2D({
                 {/* Línea 2: Porcentaje de peso o subtítulo */}
                 <text
                   textAnchor="middle"
-                  dy={node.isTacticalReserve ? "4" : "5"}
+                  dy="1"
                   fill={strokeColor}
-                  fontSize={node.r > 32 ? "9" : node.r > 24 ? "8" : "7"}
+                  fontSize="11"
                   fontWeight="bold"
                   fontFamily="monospace"
                 >
@@ -742,10 +777,10 @@ export default function PortfolioOrbitVisor2D({
                 {/* Línea 3: Importe en euros (VISIBLE EN TODAS LAS BURBUJAS) */}
                 <text
                   textAnchor="middle"
-                  dy={node.isTacticalReserve ? "14" : "15"}
-                  fill={node.isTacticalReserve ? "#f4f4f5" : node.isSimulatedReceiver ? "#34d399" : "#a1a1aa"}
-                  fontSize={node.r > 32 ? "8" : node.r > 24 ? "7.5" : "6.5"}
-                  fontWeight={node.isSimulatedReceiver || node.isTacticalReserve ? "bold" : "normal"}
+                  dy="18"
+                  fill={node.isSimulatedReceiver ? "#34d399" : "#f4f4f5"}
+                  fontSize={Math.min(13, (node.r * 1.55) / ((`${Math.round(node.val + (node.simulatedDelta || 0))} €`).length * 0.62))}
+                  fontWeight="bold"
                   fontFamily="monospace"
                 >
                   {node.isTacticalReserve ? `+${Math.round(node.val)} €` : `${Math.round(node.val + (node.simulatedDelta || 0))} €`}
@@ -833,7 +868,7 @@ export default function PortfolioOrbitVisor2D({
                 <div className="space-y-2.5">
                   <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.08] text-[11px] text-zinc-300 font-sans leading-relaxed">
                     <span className="font-bold text-white font-mono block mb-1">Pólvora Seca Acumulada</span>
-                    Capital líquido del 20% reservado para operaciones swing de semanas o 1 mes. Abel aconseja acumular pólvora y no forzar compras hasta que surja un catalizador o setup claro con ratio riesgo/beneficio favorable.
+                    Liquidez simulada de la bolsa táctica, reservada para posibles operaciones a corto plazo. No representa una compra ejecutada ni obliga a invertir antes de encontrar una oportunidad.
                   </div>
                   <div className="p-2 rounded bg-zinc-800/40 border border-zinc-700/50 flex items-center justify-between text-xs font-bold text-zinc-200">
                     <span>Liquidez Disponible:</span>

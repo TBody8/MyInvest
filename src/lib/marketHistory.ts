@@ -2,6 +2,8 @@ import { Timeframe, ChartPoint, T212Position, T212Transaction } from "@/types/tr
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { formatEur } from "@/lib/utils";
+import { resolveMarketSymbol } from "./quotes";
+import { dailyWindowDays, sixMonthsAgo } from "./chartPeriods";
 
 export interface CandleItem {
   timestamp: number;
@@ -24,7 +26,9 @@ export function getRollingTradingDays(daysBack: number): Date[] {
   const tradingDays: Date[] = [];
 
   for (let i = daysBack; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    d.setHours(0, 0, 0, 0);
     const dayOfWeek = d.getDay();
     // Excluir Sábados (6) y Domingos (0)
     if (dayOfWeek !== 0 && dayOfWeek !== 6) {
@@ -36,7 +40,7 @@ export function getRollingTradingDays(daysBack: number): Date[] {
 }
 
 export async function getRealMarketCandles(rawTicker: string, timeframe: Timeframe): Promise<CandleItem[]> {
-  const ticker = rawTicker.trim().toUpperCase().split("_")[0];
+  const ticker = await resolveMarketSymbol(rawTicker);
   const cacheKey = `${ticker}_${timeframe}`;
   const now = Date.now();
 
@@ -60,6 +64,10 @@ export async function getRealMarketCandles(rawTicker: string, timeframe: Timefra
     case "M":
       interval = "1d";
       range = "3mo";
+      break;
+    case "6M":
+      interval = "1d";
+      range = "6mo";
       break;
     case "Y":
       interval = "1wk";
@@ -150,7 +158,7 @@ export async function buildRealPortfolioHistory(
 
   // Si no hay posiciones ni depósitos: devolver línea plana en 0.00 €
   if (currentTotalValue <= 0 && currentInvested <= 0) {
-    const tradingDays = getRollingTradingDays(timeframe === "W" ? 7 : 30);
+    const tradingDays = getRollingTradingDays(dailyWindowDays(timeframe, now));
     for (const d of tradingDays) {
       points.push({
         timestamp: d.getTime(),
@@ -235,9 +243,10 @@ export async function buildRealPortfolioHistory(
   }
 
   // 2. SEMANA (1S) & MES (1M): Días de mercado hábiles sin fines de semana
-  if (timeframe === "W" || timeframe === "M") {
-    const daysCount = timeframe === "W" ? 7 : 30;
-    const tradingDays = getRollingTradingDays(daysCount);
+  if (timeframe === "W" || timeframe === "M" || timeframe === "6M") {
+    const daysCount = dailyWindowDays(timeframe, now);
+    const tradingDays = getRollingTradingDays(daysCount)
+      .filter(d => timeframe !== "6M" || d >= sixMonthsAgo(now));
 
     for (let i = 0; i < tradingDays.length; i++) {
       const ptDate = tradingDays[i];

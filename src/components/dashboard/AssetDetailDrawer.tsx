@@ -371,9 +371,9 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
             </div>
 
             <div className="p-2 rounded bg-white/[0.02] border border-white/[0.04]">
-              <span className="text-[9px] text-zinc-500 block">Beta (Volatilidad)</span>
+              <span className="text-[9px] text-zinc-500 block" title="Beta suministrada por Yahoo Finance; puede usar una ventana o referencia distinta al cálculo de Fundamentales. No equivale a volatilidad.">Beta · proveedor</span>
               <span className="font-bold text-zinc-200 tabular-nums">
-                {stats?.beta ? stats.beta.toFixed(2) : "N/D"}
+                {stats?.beta != null ? stats.beta.toFixed(2) : "N/D"}
               </span>
             </div>
 

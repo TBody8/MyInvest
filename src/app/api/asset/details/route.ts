@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import path from "path";
-import { getLiveEurUsdRate, getEurConversionRate } from "@/lib/quotes";
+import { getLiveEurUsdRate, getEurConversionRate, resolveMarketSymbol } from "@/lib/quotes";
 
 export const dynamic = "force-dynamic";
 
@@ -44,13 +44,6 @@ interface AssetStats {
 const statsCache = new Map<string, { stats: AssetStats; timestamp: number }>();
 const STATS_TTL = 2 * 60 * 60 * 1000; // 2 horas de caché
 
-const REVOLUT_TICKER_MAP: Record<string, string> = {
-  IUSQ: "IUSQ.DE",
-  "6AQQ": "6AQQ.DE",
-  IS3N: "IS3N.DE",
-  IUSN: "IUSN.DE",
-};
-
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams } = new URL(request.url);
   const rawTicker = (searchParams.get("ticker") || "NVDA").trim().toUpperCase().split("_")[0];
@@ -59,7 +52,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Ticker o período no válido" }, { status: 400 });
   }
 
-  const querySymbol = REVOLUT_TICKER_MAP[rawTicker] || rawTicker;
+  const querySymbol = await resolveMarketSymbol(rawTicker);
 
   let interval = "1d";
   let range = "3mo";
@@ -179,13 +172,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       beta: null,
     };
 
-    const cachedStats = statsCache.get(rawTicker);
+    const cachedStats = statsCache.get(querySymbol);
     if (cachedStats && Date.now() - cachedStats.timestamp < STATS_TTL) {
       stats = cachedStats.stats;
     } else {
       try {
         const scriptPath = path.join(process.cwd(), ".opencode/skills/yfinance/get_asset_fundamentals.py");
-        const { stdout } = await execAsync("python", [scriptPath, rawTicker], { timeout: 15000 });
+        const { stdout } = await execAsync("python", [scriptPath, querySymbol], { timeout: 15000 });
         const parsed = JSON.parse(stdout.trim());
         if (!parsed.error) {
           const tech = parsed.technicalLevels;
@@ -194,7 +187,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
             targetMeanPrice: parsed.targetMeanPrice ? Number(parsed.targetMeanPrice.toFixed(2)) : null,
             recommendation: parsed.recommendation || "N/A",
             forwardPE: parsed.forwardPE || null,
-            beta: parsed.beta || null,
+      beta: parsed.beta ?? null,
             fiftyTwoWeekHigh: parsed.fiftyTwoWeekHigh ? Number(parsed.fiftyTwoWeekHigh.toFixed(2)) : stats.fiftyTwoWeekHigh,
             fiftyTwoWeekLow: parsed.fiftyTwoWeekLow ? Number(parsed.fiftyTwoWeekLow.toFixed(2)) : stats.fiftyTwoWeekLow,
             marketCap: parsed.marketCap || null,
@@ -208,7 +201,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
               source: tech.source,
             } : null,
           };
-          statsCache.set(rawTicker, { stats, timestamp: Date.now() });
+          statsCache.set(querySymbol, { stats, timestamp: Date.now() });
         }
       } catch {
         // Fallback a metadatos de Yahoo Chart

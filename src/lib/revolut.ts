@@ -1,18 +1,20 @@
 import prisma from "@/lib/db";
 import { fetchMultipleQuotes, fetchNativeQuote, getEurConversionRate } from "@/lib/quotes";
-import { T212Position, Timeframe, ChartPoint } from "@/types/trading212";
+import { T212Position, Timeframe, ChartPoint, DashboardData } from "@/types/trading212";
 import { getRealMarketCandles, getRollingTradingDays, CandleItem } from "@/lib/marketHistory";
 import { addPurchase, datedTradesFromLedger, DatedRevolutTrade, readLedger, PurchaseInput, PurchaseValidationError, validatePurchase } from "./revolutAccounting";
 import { formatEur } from "@/lib/utils";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { randomUUID } from "crypto";
+import { dailyWindowDays, sixMonthsAgo } from "./chartPeriods";
 
-export async function getRevolutTrades(): Promise<{ trades: DatedRevolutTrade[]; undatedBaselineEur: number }> {
+export async function getRevolutTrades(pricedTickers?: Set<string>): Promise<{ trades: DatedRevolutTrade[]; undatedBaselineEur: number }> {
   const positions = await prisma.revolutPosition.findMany({ select: { ticker: true, quantity: true, averagePrice: true, notes: true } });
   const trades: DatedRevolutTrade[] = [];
   let undatedBaselineEur = 0;
   for (const position of positions) {
+    if (pricedTickers && !pricedTickers.has(position.ticker)) continue;
     const ledger = readLedger(position);
     // Imported statements include their own complete history; legacy positions
     // without dated trades retain their initial, undated EUR cost basis.
@@ -40,20 +42,26 @@ function getRevolutInvestedUpTo(trades: DatedRevolutTrade[], cutoffMs: number, t
   return Number(Math.min(totalCost, invested).toFixed(2));
 }
 
-export async function getRevolutPositions(): Promise<T212Position[]> {
+export async function getRevolutPositions(
+  unpriced: NonNullable<DashboardData["unpricedPositions"]> = []
+): Promise<T212Position[]> {
   const positions = await prisma.revolutPosition.findMany({ orderBy: { ticker: "asc" } });
   const quotes = await fetchMultipleQuotes(positions.map(p => p.ticker));
-  const result = positions.map(p => {
+  const result = positions.flatMap(p => {
     const quote = quotes.get(p.ticker.toUpperCase());
-    if (!quote) throw new Error(`Cotización no disponible: ${p.ticker}`);
+    if (!quote) {
+      unpriced.push({ ticker: p.ticker, name: p.name || p.ticker, quantity: p.quantity,
+        totalCost: p.quantity * p.averagePrice, ...readLedger(p).instrument });
+      return [];
+    }
     const totalCost = p.quantity * p.averagePrice;
     const currentValue = p.quantity * quote.price;
     const ledger = readLedger(p);
     const dates = ledger.baseline.quantity === 0 && !ledger.corrections?.length ? ledger.purchases.map(x => x.date).sort() : [];
-    return { ticker: p.ticker, name: p.name || quote.name, quantity: p.quantity,
+    return [{ ticker: p.ticker, name: p.name || quote.name, quantity: p.quantity,
       averagePrice: p.averagePrice, currentPrice: quote.price, nativeCurrentPrice: quote.nativePrice, priceCurrency: quote.nativeCurrency, totalCost, currentValue,
       ppl: currentValue - totalCost, returnPct: totalCost > 0 ? (currentValue / totalCost - 1) * 100 : 0,
-      dailyChangePct: quote.changePct, initialFillDate: dates[0], broker: "REVOLUT" as const };
+      dailyChangePct: quote.changePct, initialFillDate: dates[0], broker: "REVOLUT" as const }];
   });
   const total = result.reduce((sum, p) => sum + p.currentValue, 0);
   return result.map(p => ({ ...p, weightPct: total > 0 ? p.currentValue / total * 100 : 0 }));
@@ -116,7 +124,7 @@ export async function getRevolutChartPoints(
 
   // 1. Si no hay fondos ni posiciones en Revolut: línea plana en 0.00 €
   if (totalValue === 0 && totalCost === 0) {
-    const tradingDays = getRollingTradingDays(timeframe === "W" ? 7 : 30);
+    const tradingDays = getRollingTradingDays(dailyWindowDays(timeframe, now));
     for (const d of tradingDays) {
       points.push({
         timestamp: d.getTime(),
@@ -226,9 +234,10 @@ export async function getRevolutChartPoints(
   }
 
   // 1S & 1M: Días de mercado hábiles sin fines de semana
-  if (timeframe === "W" || timeframe === "M") {
-    const daysCount = timeframe === "W" ? 7 : 30;
-    const tradingDays = getRollingTradingDays(daysCount);
+  if (timeframe === "W" || timeframe === "M" || timeframe === "6M") {
+    const daysCount = dailyWindowDays(timeframe, now);
+    const tradingDays = getRollingTradingDays(daysCount)
+      .filter(d => timeframe !== "6M" || d >= sixMonthsAgo(now));
     // A manually recorded purchase can be dated on a non-trading day.
     const firstDay = tradingDays[0]
       ? new Date(tradingDays[0].getFullYear(), tradingDays[0].getMonth(), tradingDays[0].getDate()).getTime()

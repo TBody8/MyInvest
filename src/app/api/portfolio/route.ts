@@ -3,6 +3,7 @@ import {
   getAccountSummary,
   getPositions,
   getCashTransactions,
+  getOrderEvents,
   clearApiCache,
 } from "@/lib/trading212";
 import {
@@ -21,7 +22,8 @@ import {
   getUpcomingEarnings,
 } from "@/lib/analytics";
 import prisma from "@/lib/db";
-import { DashboardData, Timeframe, ChartPoint, BrokerFilter, T212Position, T212Transaction, PortfolioMetrics } from "@/types/trading212";
+import { DashboardData, Timeframe, ChartPoint, ChartEvent, BrokerFilter, T212Position, T212Transaction, PortfolioMetrics } from "@/types/trading212";
+import { attachChartEvents } from "@/lib/chartEvents";
 
 export const dynamic = "force-dynamic";
 
@@ -72,7 +74,7 @@ function mergeChartDataByDate(
     let key: string;
     if (isIntraday) {
       key = pt.timestamp ? String(Math.floor(pt.timestamp / (10 * 60 * 1000))) : pt.date;
-    } else if (timeframe === "W" || timeframe === "M") {
+    } else if (timeframe === "W" || timeframe === "M" || timeframe === "6M") {
       key = pt.timestamp ? new Date(pt.timestamp).toISOString().slice(0, 10) : pt.date;
     } else {
       key = pt.date;
@@ -87,7 +89,7 @@ function mergeChartDataByDate(
     let key: string;
     if (isIntraday) {
       key = pt.timestamp ? String(Math.floor(pt.timestamp / (10 * 60 * 1000))) : pt.date;
-    } else if (timeframe === "W" || timeframe === "M") {
+    } else if (timeframe === "W" || timeframe === "M" || timeframe === "6M") {
       key = pt.timestamp ? new Date(pt.timestamp).toISOString().slice(0, 10) : pt.date;
     } else {
       key = pt.date;
@@ -138,6 +140,7 @@ function mergeChartDataByDate(
       totalValue,
       totalInvested,
       tradeEvent,
+      tradeEvents: [...(entry.t212?.tradeEvents || []), ...(entry.rev?.tradeEvents || [])],
     };
   });
 }
@@ -158,7 +161,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   try {
     const isApiKeyConfigured = Boolean(process.env.T212_API_KEY);
-    const timeframes: Timeframe[] = ["D", "W", "M", "Y", "ALL"];
+    const timeframes: Timeframe[] = ["D", "W", "M", "6M", "Y", "ALL"];
 
     // 1. OBTENER DATOS DE TRADING 212 (solo si broker !== "revolut")
     let t212Positions: T212Position[] = [];
@@ -168,14 +171,24 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     let t212RealProfitPct = 0;
     let t212ChartData: Record<Timeframe, ChartPoint[]> = {} as any;
     let transactions: T212Transaction[] = [];
+    let chartEventsNotice: string | undefined;
 
     if (broker !== "revolut") {
-      const [sumRes, posRes, txRes] = await Promise.all([
+      const [sumRes, posRes, txRes, orderEvents] = await Promise.all([
         getAccountSummary(force),
         getPositions(force),
         getCashTransactions(50, force),
+        getOrderEvents(force).catch(() => {
+          chartEventsNotice = "No se ha podido consultar el histórico de órdenes de Trading 212. Los marcadores de compras y ventas pueden faltar; los depósitos siguen disponibles.";
+          return [] as ChartEvent[];
+        }),
       ]);
       transactions = txRes;
+      const events: ChartEvent[] = [...orderEvents, ...transactions.filter(t => t.type === "DEPOSIT").map(t => ({
+        id: `T212:cash:${t.id}`, type: "DEPOSIT" as const, broker: "T212" as const,
+        timestamp: Date.parse(t.dateTime),
+        label: `Depósito · ${t.amount.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · ${new Date(t.dateTime).toLocaleString("es-ES")}`,
+      }))];
 
       const totalDeposited = transactions
         .filter((t) => t.type === "DEPOSIT")
@@ -209,7 +222,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
             t212Invested,
             t212RealProfit
           );
-          return [tf, points] as [Timeframe, ChartPoint[]];
+          return [tf, attachChartEvents(points, events, tf)] as [Timeframe, ChartPoint[]];
         })
       );
       t212ChartData = Object.fromEntries(t212ChartResults) as Record<Timeframe, ChartPoint[]>;
@@ -239,9 +252,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     let revolutProfit = 0;
     let revolutProfitPct = 0;
     let revolutChartData: Record<Timeframe, ChartPoint[]> = {} as any;
+    const unpricedPositions: NonNullable<DashboardData["unpricedPositions"]> = [];
 
     if (broker !== "t212") {
-      const [positions, revolutHistory] = await Promise.all([getRevolutPositions(), getRevolutTrades()]);
+      const positions = await getRevolutPositions(unpricedPositions);
+      const revolutHistory = await getRevolutTrades();
+      const revolutEvents: ChartEvent[] = revolutHistory.trades.map((t, i) => ({
+        id: `REVOLUT:${t.ticker}:${t.timestamp}:${t.type}:${i}`, broker: "REVOLUT",
+        type: t.type, timestamp: t.timestamp,
+        label: `${t.type === "SELL" ? "Venta" : "Compra"} ${t.ticker} · ${t.totalEur.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · ${t.date}`,
+      }));
+      const pricedHistory = await getRevolutTrades(new Set(positions.map(p => p.ticker)));
       revolutPositions = positions;
       revolutTotalValue = revolutPositions.reduce((acc, p) => acc + (p.currentValue || 0), 0);
       revolutInvested = revolutPositions.reduce((acc, p) => acc + (p.totalCost || 0), 0);
@@ -251,8 +272,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const revolutChartResults = await Promise.all(
         timeframes.map(async (tf) => {
           const points = await getRevolutChartPoints(tf, revolutTotalValue, revolutInvested, revolutPositions,
-            revolutHistory.trades, revolutHistory.undatedBaselineEur);
-          return [tf, points] as [Timeframe, ChartPoint[]];
+            pricedHistory.trades, pricedHistory.undatedBaselineEur);
+          return [tf, attachChartEvents(points, revolutEvents, tf)] as [Timeframe, ChartPoint[]];
         })
       );
       revolutChartData = Object.fromEntries(revolutChartResults) as Record<Timeframe, ChartPoint[]>;
@@ -376,6 +397,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const liveFxRate = await getLiveEurUsdRate();
 
     const payload: DashboardData = {
+      unpricedPositions,
+      chartEventsNotice,
+      ...(unpricedPositions.length ? { dataNotice: "Valoración parcial: los activos sin cotización no están incluidos en los importes ni en las métricas." } : {}),
       accountSummary: {
         totalValue: Number(finalTotalValue.toFixed(2)),
         totalInvested: Number(finalTotalInvested.toFixed(2)),

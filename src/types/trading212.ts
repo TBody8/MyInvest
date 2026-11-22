@@ -1,6 +1,6 @@
 // Trading 212 & Multi-Broker Dashboard Types
 
-export type Timeframe = 'D' | 'W' | 'M' | 'Y' | 'ALL';
+export type Timeframe = 'D' | 'W' | 'M' | '6M' | 'Y' | 'ALL';
 export type ChartView = 'profit' | 'value' | 'returnPct';
 export type BrokerFilter = 'all' | 't212' | 'revolut';
 
@@ -69,10 +69,16 @@ export interface ChartPoint {
   activeProfit?: number | null;
   activeValue?: number | null;
   activeReturnPct?: number | null;
-  tradeEvent?: {
-    type: 'BUY' | 'SELL';
-    label: string;
-  };
+  tradeEvent?: { type: 'BUY' | 'SELL' | 'DEPOSIT'; label: string };
+  tradeEvents?: ChartEvent[];
+}
+
+export interface ChartEvent {
+  id: string;
+  type: "BUY" | "SELL" | "DEPOSIT";
+  timestamp: number;
+  label: string;
+  broker: "T212" | "REVOLUT";
 }
 
 // Secondary Analytics Metrics
@@ -103,6 +109,7 @@ export interface HeatmapMonth {
 
 // Full Dashboard State Payload
 export interface DashboardData {
+  unpricedPositions?: Array<{ ticker: string; name: string; quantity: number; totalCost: number; isin?: string; exchange?: string; currency?: string }>;
   accountSummary: {
     totalValue: number;
     totalInvested: number;
@@ -124,4 +131,5 @@ export interface DashboardData {
   broker: BrokerFilter;
   eurUsdRate?: number;
   dataNotice?: string;
+  chartEventsNotice?: string;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, Globe, TrendingUp, TrendingDown, Layers, CandlestickChart } from "lucide-react";
+import { TrendingUp, TrendingDown, CandlestickChart, Sparkles, Loader2 } from "lucide-react";
 import { CompanyProfile, FundamentalPeriodType } from "@/types/fundamentals";
 
 interface CompanyHeaderProps {
@@ -9,6 +9,9 @@ interface CompanyHeaderProps {
   periodType: FundamentalPeriodType;
   onChangePeriod: (period: FundamentalPeriodType) => void;
   onOpenTechnicalChart?: () => void;
+  onOpenAnalyst?: () => void;
+  analystBusy?: boolean;
+  analystOpen?: boolean;
 }
 
 export default function CompanyHeader({
@@ -16,6 +19,9 @@ export default function CompanyHeader({
   periodType,
   onChangePeriod,
   onOpenTechnicalChart,
+  onOpenAnalyst,
+  analystBusy,
+  analystOpen,
 }: CompanyHeaderProps) {
   const [imgError, setImgError] = useState(false);
 
@@ -70,8 +76,9 @@ export default function CompanyHeader({
         </div>
 
         {/* Cotización en Vivo + Botón Discreto Gráfico Técnico */}
+        <div className="flex items-center gap-3 shrink-0 ml-auto">
         {profile.currentPrice != null && (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2">
             <div className="text-right">
               <div className="text-base sm:text-lg font-bold text-white tabular-nums">
                 {currencySign}
@@ -107,6 +114,16 @@ export default function CompanyHeader({
             )}
           </div>
         )}
+        {onOpenAnalyst && <button type="button" onClick={onOpenAnalyst}
+          aria-label="Analizar empresa con IA" aria-haspopup="dialog" aria-expanded={!!analystOpen} aria-busy={!!analystBusy}
+          title="Segunda lectura con IA · al pulsar se envían los datos financieros a Gemini"
+          className="group grid place-items-center h-11 w-11 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#080b11]">
+          <span className="fundamental-ai-orb relative grid place-items-center h-11 w-11 rounded-full border border-violet-300/30 bg-violet-500/10 text-violet-200 shadow-[0_0_20px_rgba(139,92,246,0.12)] group-hover:bg-violet-500/20 group-hover:border-violet-300/60">
+          {analystBusy ? <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin motion-reduce:animate-none" /> : <Sparkles aria-hidden="true" className="h-5 w-5" />}
+          <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#151022] border border-violet-300/20 px-1 text-[8px] leading-3">IA</span>
+          </span>
+        </button>}
+        </div>
       </div>
 
       {/* 2. Selector Temporal Compacto (Sin Emojis, Estilo Institucional) */}

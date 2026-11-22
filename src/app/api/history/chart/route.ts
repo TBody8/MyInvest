@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams } = new URL(request.url);
   const tfParam = searchParams.get("timeframe") as Timeframe | null;
-  const timeframe: Timeframe = tfParam && ["D", "W", "M", "Y", "ALL"].includes(tfParam)
+  const timeframe: Timeframe = tfParam && ["D", "W", "M", "6M", "Y", "ALL"].includes(tfParam)
     ? tfParam
     : "ALL";
 

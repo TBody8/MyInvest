@@ -95,6 +95,20 @@ def financial_point(fin, cf, bs, dates, label, annualized=False):
     avg_shares = sum(shares) / len(shares) if all(s is not None and s > 0 for s in shares) else None
     p['fcfPerShare'] = ratio(p['freeCashFlow'], avg_shares)
     p['cashConversion'] = ratio(p['freeCashFlow'], p['netIncome'], True)
+    p['operatingCashConversion'] = ratio(p['operatingCashFlow'], p['netIncome'], True)
+    for field, names in {
+        'investingCashFlow': ['Investing Cash Flow'],
+        'financingCashFlow': ['Financing Cash Flow'],
+        'dividendsPaid': ['Common Stock Dividend Paid'],
+        'repurchases': ['Repurchase Of Capital Stock'],
+    }.items():
+        amounts = [value(cf, names, d) for d in dates]
+        total = complete_sum(amounts)
+        # Outflows are positive magnitudes only for dividends and repurchases.
+        p[field] = abs(total) if total is not None and field in ('dividendsPaid', 'repurchases') else total
+    p['dilutedShares'] = avg_shares
+    # Current debt is an accounting proxy, not a contractual maturity schedule.
+    p['shortTermDebt'] = value(bs, ['Current Debt And Capital Lease Obligation', 'Current Debt'], latest)
     p['capexCoverage'] = ratio(p['operatingCashFlow'], p['capex'])
     p['netDebtToEbitda'] = ratio(p['netDebt'], p['ebitda']) if annualized else None
     p['debtToEquity'] = ratio(debt, equity)

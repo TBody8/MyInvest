@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, AlertCircle, RefreshCw, Search } from "lucide-react";
 import TickerSearchBar from "./TickerSearchBar";
@@ -11,6 +11,15 @@ import MarginsChart from "./MarginsChart";
 import CashFlowCard from "./CashFlowCard";
 import BalanceDebtCard from "./BalanceDebtCard";
 import ValuationCard from "./ValuationCard";
+import CompanyNews from "./CompanyNews";
+import InsiderTradingChart from "./InsiderTradingChart";
+import InstitutionalOwnership from "./InstitutionalOwnership";
+import FundamentalSummary from "./FundamentalSummary";
+import IndustryComparison from "./IndustryComparison";
+import BusinessOverview from "./BusinessOverview";
+import MarketRiskCard from "./MarketRiskCard";
+import InvestmentThesis from "./InvestmentThesis";
+import FundamentalAnalyst, { type FundamentalAnalystHandle } from "./FundamentalAnalyst";
 import AssetDetailDrawer from "@/components/dashboard/AssetDetailDrawer";
 import { T212Position } from "@/types/trading212";
 import {
@@ -29,9 +38,19 @@ export default function FundamentalsView({
 }: FundamentalsViewProps) {
   const [selectedTicker, setSelectedTicker] = useState<string | null>(initialTicker);
   const [periodType, setPeriodType] = useState<FundamentalPeriodType>("annual");
-  const [activeTab, setActiveTab] = useState<FundamentalSubmenuTab>("growth");
+  const [activeTab, setActiveTab] = useState<FundamentalSubmenuTab>("summary");
   const [isTechnicalDrawerOpen, setIsTechnicalDrawerOpen] = useState(false);
   const [stableProfile, setStableProfile] = useState<CompanyProfile | null>(null);
+  const [thesisDirty, setThesisDirty] = useState(false);
+  const analystRef = useRef<FundamentalAnalystHandle>(null);
+  const [analystState, setAnalystState] = useState({ open: false, busy: false });
+  function selectCompany(ticker: string) {
+    if (ticker === selectedTicker) return;
+    if (thesisDirty && !window.confirm("Hay cambios sin guardar en tu tesis. ¿Cambiar de empresa y descartarlos?")) return;
+    setThesisDirty(false);
+    setStableProfile(null);
+    setSelectedTicker(ticker);
+  }
 
   // Sincronizar ticker si viene seleccionado desde otra sección (ej. Radar Sectorial)
   useEffect(() => {
@@ -52,7 +71,7 @@ export default function FundamentalsView({
     queryFn: async () => {
       if (!selectedTicker) throw new Error("No ticker selected");
       const res = await fetch(
-        `/api/fundamentals?ticker=${encodeURIComponent(selectedTicker)}&period=${periodType}`
+        `/api/fundamentals?ticker=${encodeURIComponent(selectedTicker)}&period=${periodType}&section=core`
       );
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
@@ -61,9 +80,30 @@ export default function FundamentalsView({
       return res.json();
     },
     enabled: !!selectedTicker,
-    staleTime: 5 * 60 * 1000, // 5 minutos
+    staleTime: 2 * 60 * 60 * 1000,
   });
 
+  const estimates = useQuery<CompanyFundamentalsData>({
+    queryKey: ["fundamentals-estimates", selectedTicker, periodType],
+    queryFn: async () => {
+      const res = await fetch(`/api/fundamentals?ticker=${encodeURIComponent(selectedTicker!)}&period=${periodType}&section=estimates`);
+      if (!res.ok) throw new Error("Previsiones no disponibles en este momento");
+      return res.json();
+    },
+    enabled: !!selectedTicker && !!data && activeTab === "business" && periodType !== "ttm",
+    staleTime: 2 * 60 * 60 * 1000,
+  });
+  const valuation = useQuery<CompanyFundamentalsData>({
+    queryKey: ["fundamentals-valuation", selectedTicker],
+    queryFn: async () => {
+      const res = await fetch(`/api/fundamentals?ticker=${encodeURIComponent(selectedTicker!)}&section=valuation`);
+      if (!res.ok) throw new Error("Valoraciones no disponibles en este momento");
+      return res.json();
+    },
+    enabled: !!selectedTicker && activeTab === "valuation",
+    staleTime: 2 * 60 * 60 * 1000,
+  });
+  const financialTab = activeTab !== "thesis";
   // Estabilizar el perfil del ticker para que nunca oscilen decimales al cambiar Anual / Trimestral / TTM
   useEffect(() => {
     if (data?.profile) {
@@ -101,11 +141,10 @@ export default function FundamentalsView({
       {/* 1. Buscador Superior con Autocompletado */}
       <TickerSearchBar
         currentTicker={selectedTicker}
-        onSelectTicker={(newTicker) => {
-          setStableProfile(null);
-          setSelectedTicker(newTicker);
-        }}
+         onSelectTicker={selectCompany}
       />
+      {selectedTicker && <SubmenuTabs activeTab={activeTab} onChangeTab={setActiveTab} />}
+      {selectedTicker && <div hidden={activeTab !== "thesis"}><InvestmentThesis key={selectedTicker} symbol={selectedTicker} onDirtyChange={setThesisDirty} onOpenAnalyst={() => analystRef.current?.open()} /></div>}
 
       {/* 2. Estado Inicial: Sin acción seleccionada (Esperando búsqueda) */}
       {!selectedTicker && (
@@ -132,8 +171,7 @@ export default function FundamentalsView({
               <button
                 key={t}
                 onClick={() => {
-                  setStableProfile(null);
-                  setSelectedTicker(t);
+                  selectCompany(t);
                 }}
                 className="px-2.5 py-1 rounded-lg bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] hover:border-sky-500/30 text-zinc-300 hover:text-white transition-all font-bold"
               >
@@ -145,7 +183,7 @@ export default function FundamentalsView({
       )}
 
       {/* 3. Estado de Carga */}
-      {selectedTicker && isLoading && (
+      {selectedTicker && isLoading && financialTab && (
         <div className="p-8 rounded-2xl bg-[#080b11]/80 border border-white/[0.08] backdrop-blur-md flex flex-col items-center justify-center space-y-3 font-mono text-zinc-400">
           <Loader2 className="w-8 h-8 animate-spin text-sky-400" />
           <span className="text-xs">
@@ -155,7 +193,7 @@ export default function FundamentalsView({
       )}
 
       {/* 4. Estado de Error */}
-      {selectedTicker && isError && (
+      {selectedTicker && isError && financialTab && (
         <div className="p-5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-300 font-mono text-xs space-y-2">
           <div className="flex items-center gap-2 font-bold">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -175,7 +213,7 @@ export default function FundamentalsView({
       )}
 
       {/* 5. Contenido Principal cuando los datos están listos */}
-      {selectedTicker && !isLoading && !isError && data && activeProfile && (
+      {selectedTicker && !isLoading && !isError && data && activeProfile && financialTab && (
         <>
           {/* Cabecera de la Compañía (Logo, Nombre, Cotización, Selector Temporal y Botón Gráfico Técnico) */}
           <CompanyHeader
@@ -183,62 +221,79 @@ export default function FundamentalsView({
             periodType={periodType}
             onChangePeriod={(newPeriod) => setPeriodType(newPeriod)}
             onOpenTechnicalChart={() => setIsTechnicalDrawerOpen(true)}
+            onOpenAnalyst={() => analystRef.current?.open()}
+            analystBusy={analystState.busy}
+            analystOpen={analystState.open}
           />
 
-          {/* Sub-menú de Pestañas Sobrio y Sin Emojis */}
-          <SubmenuTabs
-            activeTab={activeTab}
-            onChangeTab={(tab) => setActiveTab(tab)}
-          />
-          <p className="text-[11px] leading-relaxed text-zinc-400">
-            Yahoo Finance · Cuentas en {activeProfile.financialCurrency || "divisa no indicada"} · {periodType === "ttm" ? "Últimos cuatro trimestres completos" : periodType === "quarterly" ? "Trimestres identificados por fecha de cierre; crecimiento interanual" : "Ejercicios fiscales"}.
-            {periodType !== "quarterly" && " ROE/ROIC sobre saldos medios."} N/D indica información insuficiente. El consenso de BPA puede usar ajustes distintos del histórico publicado.
-          </p>
+          {data.retrievedAt && <p className="text-[11px] text-zinc-500">
+            Cuentas consultadas: {new Date(data.retrievedAt).toLocaleString("es-ES")}.
+            {data.cacheStale && " Copia anterior en caché; se está intentando actualizar en segundo plano. Vuelve a consultar para ver la nueva versión."}
+          </p>}
 
           {/* Bloques Modulares según la Pestaña Activa */}
           <div className="transition-all duration-200">
-            {activeTab === "growth" && (
+            {activeTab === "summary" && <div className="space-y-3">
+              <BusinessOverview profile={activeProfile} retrievedAt={data.retrievedAt} />
+              <FundamentalSummary history={data.history} onNavigate={setActiveTab} />
+              <MarketRiskCard ticker={selectedTicker} />
+              <section aria-label="Contexto" className="rounded-xl border border-white/10 p-3 space-y-3">
+                <h2 className="text-sm font-semibold">Contexto</h2>
+                <LazyDisclosure label="Noticias"><CompanyNews ticker={selectedTicker} /></LazyDisclosure>
+                <LazyDisclosure label="Fondos e instituciones"><InstitutionalOwnership ticker={selectedTicker} /></LazyDisclosure>
+                <LazyDisclosure label="Operaciones de altos cargos e insiders (Compras / Ventas)">
+                  <InsiderTradingChart ticker={selectedTicker} />
+                </LazyDisclosure>
+              </section>
+            </div>}
+            {activeTab === "business" && <div className="space-y-4">
+              <h2 className="text-sm font-semibold">¿Crece de forma rentable?</h2>
+              {estimates.isFetching && <p className="text-xs text-zinc-400 mb-2">Cuentas disponibles · Cargando previsiones por separado…</p>}
+              {estimates.error && <p className="text-xs text-amber-300 mb-2">{estimates.error.message} <button className="underline" onClick={() => estimates.refetch()}>Reintentar</button></p>}
               <GrowthChart
                 history={data.history}
-                forecasts={data.forecasts}
+                forecasts={periodType === "ttm" ? [] : estimates.data?.forecasts || []}
                 currency={activeProfile.financialCurrency || "N/D"}
               />
-            )}
-
-            {activeTab === "margins" && (
               <MarginsChart
                 history={data.history}
                 medians={data.medians}
               />
-            )}
+              <LazyDisclosure label="Empresa vs. industria"><IndustryComparison ticker={selectedTicker} /></LazyDisclosure>
+            </div>}
 
-            {activeTab === "cashflow" && (
+            {activeTab === "strength" && <div className="space-y-4">
+              <h2 className="text-sm font-semibold">¿Puede financiarse y pagar sus obligaciones?</h2>
               <CashFlowCard
                 history={data.history}
                 medians={data.medians}
                 currency={activeProfile.financialCurrency || "N/D"}
               />
-            )}
-
-            {activeTab === "balance" && (
               <BalanceDebtCard
                 history={data.history}
                 medians={data.medians}
                 currency={activeProfile.financialCurrency || "N/D"}
               />
-            )}
+            </div>}
 
-            {activeTab === "valuation" && (
+            {activeTab === "valuation" && <>
+              {valuation.isFetching && <p className="text-xs text-zinc-400 mb-2">Cargando múltiplos históricos…</p>}
+              {valuation.error && <p className="text-xs text-amber-300 mb-2">{valuation.error.message} <button className="underline" onClick={() => valuation.refetch()}>Reintentar</button></p>}
               <ValuationCard
-                valuation={data.valuation}
-                historicalMultiples={data.historicalMultiples}
+                valuation={valuation.data?.valuation || data.valuation}
+                historicalMultiples={valuation.data?.historicalMultiples || []}
+                historicalPending={valuation.isPending || !!valuation.error}
                 currentPrice={activeProfile.currentPrice}
                 currency={activeProfile.currency}
               />
-            )}
+            </>}
           </div>
         </>
       )}
+      {selectedTicker && <FundamentalAnalyst key={`${selectedTicker}:${periodType}`} ref={analystRef}
+        ticker={selectedTicker} period={periodType} dataRetrievedAt={data?.retrievedAt}
+        dataVersion={data?.contentVersion} onRefreshData={() => { void refetch(); }}
+        onStateChange={setAnalystState} />}
 
       {/* 6. Cajón de Gráfico Técnico con Velas Japonesas y TradingView */}
       <AssetDetailDrawer
@@ -248,4 +303,12 @@ export default function FundamentalsView({
       />
     </div>
   );
+}
+
+function LazyDisclosure({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return <details className="rounded-xl border border-white/10 p-3 text-xs" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer text-zinc-200">{label}</summary>
+    {open && <div className="mt-3">{children}</div>}
+  </details>;
 }

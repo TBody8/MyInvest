@@ -81,9 +81,9 @@ export default function GrowthChart({
         yoy = fc.epsYoY;
       } else if (selectedMetric === "netIncome") {
         val = fc.netIncome;
-        yoy = fc.epsYoY; // proporcional
+        yoy = null; // EPS growth cannot stand in for net income growth.
       } else if (selectedMetric === "ebitda" || selectedMetric === "grossProfit") {
-        // Si no hay estimación directa de EBITDA/Gross en el consenso, proyectar con margen
+        // No direct consensus: do not manufacture forecasts using margins.
         val = null;
       }
 
@@ -150,6 +150,9 @@ export default function GrowthChart({
         </div>
       </div>
 
+      {!combinedSeries.some(item => item.isForecast) && <p className="text-[11px] text-zinc-400">
+        Sin previsiones disponibles para esta métrica y período. Se muestran únicamente resultados publicados; no se proyectan márgenes ni beneficios.
+      </p>}
       {/* 2. HUD Informativo Táctil (Se actualiza al tocar cualquier barra) */}
       {activeItem && (
         <div className="h-8 px-2 sm:px-3 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between text-xs whitespace-nowrap overflow-hidden">
@@ -331,7 +334,7 @@ export default function GrowthChart({
           </div>
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-sm bg-purple-500 border border-purple-300 border-dashed inline-block" />
-            <span>Consenso Analistas Wall Street</span>
+            <span>{combinedSeries.some(item => item.isForecast) ? "Consenso de analistas" : "Sin consenso disponible"}</span>
           </div>
         </div>
         <span className="text-[9px] text-zinc-500 hidden sm:inline">

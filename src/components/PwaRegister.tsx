@@ -7,8 +7,21 @@ export default function PwaRegister() {
   const [isOffline, setIsOffline] = useState(false);
 
   useEffect(() => {
+    if (process.env.NODE_ENV !== "production") {
+      // Never serve a previous production build alongside Next's dev bundles.
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.getRegistrations().then(registrations => {
+          for (const registration of registrations) {
+            if (registration.active?.scriptURL === `${location.origin}/sw.js`) registration.unregister();
+          }
+        }).catch(console.warn);
+      }
+      if ("caches" in window) {
+        caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("t212-investments-")).map(key => caches.delete(key)))).catch(console.warn);
+      }
+    }
     // Registrar Service Worker
-    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+    if (process.env.NODE_ENV === "production" && typeof window !== "undefined" && "serviceWorker" in navigator) {
       navigator.serviceWorker
         .register("/sw.js")
         .then((reg) => {

@@ -1,6 +1,5 @@
-const CACHE_NAME = 't212-investments-v3-static-only';
+const CACHE_NAME = 't212-investments-v4-no-app-bundles';
 const STATIC_ASSETS = [
-  '/',
   '/manifest.json',
   '/icons/icon.svg',
   '/icons/icon-192.png',
@@ -21,7 +20,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
+          if (key.startsWith('t212-investments-') && key !== CACHE_NAME) {
             console.log('[SW] Purgando caché obsoleta:', key);
             return caches.delete(key);
           }
@@ -37,26 +36,17 @@ self.addEventListener('fetch', (event) => {
 
   // Financial responses and mutations must reach the network directly. Never
   // replay a cached portfolio as a fresh valuation, including while offline.
-  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.searchParams.has('_rsc')) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/_next/') || url.searchParams.has('_rsc') || request.headers.get('RSC') === '1') return;
 
   // 2. Para navegación principal (HTML de la página): Network-First para evitar bundles viejos
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse.ok) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, clone);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(async () => (await caches.match(request)) || (await caches.match('/')) || new Response('Sin conexión', { status: 503 }))
-    );
+    event.respondWith(fetch(request).catch(() => new Response('Sin conexión. Conéctate para cargar la cartera actualizada.', {
+      status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    })));
     return;
   }
 
+  if (!STATIC_ASSETS.includes(url.pathname)) return;
   // 3. Para archivos estáticos JS/CSS/imágenes: Stale-While-Revalidate
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
@@ -70,7 +60,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => cachedResponse);
+        .catch(() => cachedResponse || new Response('Sin conexión', { status: 503 }));
 
       return cachedResponse || fetchPromise;
     })

@@ -12,27 +12,20 @@ import MonthlyHeatmap from "@/components/dashboard/MonthlyHeatmap";
 import TransactionHistory from "@/components/dashboard/TransactionHistory";
 import SettingsDrawer from "@/components/dashboard/SettingsDrawer";
 import RevolutAddModal from "@/components/RevolutAddModal";
+import UnpricedPositions from "@/components/UnpricedPositions";
 import MacroRadarView from "@/components/macro/MacroRadarView";
 import AssetDetailDrawer from "@/components/dashboard/AssetDetailDrawer";
 import SueloIndicatorBar from "@/components/dashboard/SueloIndicatorBar";
 import PortfolioMapTab from "@/components/map/PortfolioMapTab";
 import FundamentalsView from "@/components/fundamentals/FundamentalsView";
-import { DashboardData, BrokerFilter, T212Position } from "@/types/trading212";
+import { DashboardData, BrokerFilter, T212Position, Timeframe } from "@/types/trading212";
 import { cleanTicker } from "@/lib/utils";
 import { AlertCircle, RefreshCw } from "lucide-react";
-
-async function fetchDashboardData(broker: BrokerFilter, force = false): Promise<DashboardData> {
-  const url = `/api/portfolio?broker=${broker}${force ? "&force=true" : ""}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.details || errorData.error || "Error al cargar datos del portfolio");
-  }
-  return res.json();
-}
+import { fetchDashboardData } from "@/lib/dashboardClient";
 
 export default function DashboardPage() {
   const [currentBroker, setCurrentBroker] = useState<BrokerFilter>("all");
+  const [chartTimeframe, setChartTimeframe] = useState<Timeframe>("M");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isRevolutModalOpen, setIsRevolutModalOpen] = useState(false);
   const [editingRevolutPosition, setEditingRevolutPosition] = useState<T212Position | null>(null);
@@ -162,6 +155,11 @@ export default function DashboardPage() {
         )}
 
         {/* Vista Alternativa 1: Macro & Radar */}
+        {data && <UnpricedPositions positions={data.unpricedPositions || []} onResolved={() => {
+          queryClient.invalidateQueries({ queryKey: ["portfolio-dashboard"] });
+          queryClient.invalidateQueries({ queryKey: ["asset-details"] });
+          queryClient.invalidateQueries({ queryKey: ["fundamentals-data"] });
+        }} />}
         {activeMainTab === "macro" && (
           <MacroRadarView
             currentBroker={currentBroker}
@@ -198,9 +196,12 @@ export default function DashboardPage() {
               data={data.chartData}
               currentProfit={data.accountSummary?.realProfit ?? 0}
               currentBroker={currentBroker}
+              selectedTimeframe={chartTimeframe}
+              onTimeframeChange={setChartTimeframe}
             />
 
             {/* 3. Métricas Secundarias en Fila Dividida (TWR, vs S&P, Concentración, Diversificación) */}
+            {data.chartEventsNotice && <p role="status" className="text-xs text-amber-200">{data.chartEventsNotice}</p>}
             <SecondaryMetrics metrics={data.metrics} />
 
             {/* 4. Distribución de Cartera */}

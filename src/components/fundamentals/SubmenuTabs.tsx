@@ -8,11 +8,11 @@ interface SubmenuTabsProps {
 }
 
 const TABS: { id: FundamentalSubmenuTab; label: string }[] = [
-  { id: "growth", label: "Crecimiento" },
-  { id: "margins", label: "Márgenes" },
-  { id: "cashflow", label: "Flujo de Caja" },
-  { id: "balance", label: "Balance y Deuda" },
+  { id: "summary", label: "Resumen" },
+  { id: "business", label: "Negocio" },
+  { id: "strength", label: "Solidez y caja" },
   { id: "valuation", label: "Valoración" },
+  { id: "thesis", label: "Mi tesis" },
 ];
 
 export default function SubmenuTabs({
@@ -27,7 +27,8 @@ export default function SubmenuTabs({
 
           return (
             <button
-              key={tab.id}
+               key={tab.id}
+               aria-pressed={isActive}
               onClick={() => onChangeTab(tab.id)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 ${
                 isActive

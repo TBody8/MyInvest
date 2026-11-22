@@ -19,8 +19,10 @@ export default function TransactionHistory({
       case "DEPOSIT":
         return "Depósito de fondos";
       case "WITHDRAW":
+      case "WITHDRAWAL":
         return "Retirada";
       case "INTEREST":
+      case "INTEREST_ON_FREE_CASH":
         return "Interés por efectivo";
       default:
         return type;
@@ -36,7 +38,7 @@ export default function TransactionHistory({
       <div className="divide-y divide-white/[0.03]">
         {safeTransactions.slice(0, 8).map((tx) => {
           if (!tx) return null;
-          const isDeposit = tx.type === "DEPOSIT" || tx.type === "INTEREST";
+          const isDeposit = tx.amount >= 0;
           const txDate = new Date(tx.dateTime);
           const formattedDate = !isNaN(txDate.getTime())
             ? format(txDate, "d MMM yyyy", { locale: es })
@@ -60,7 +62,7 @@ export default function TransactionHistory({
                     isDeposit ? "text-profit" : "text-loss"
                   }`}
                 >
-                  {isDeposit ? `+${formatEur(tx.amount)}` : `-${formatEur(tx.amount)}`}
+                  {isDeposit ? "+" : "-"}{formatEur(Math.abs(tx.amount))}
                 </span>
               </div>
             </div>

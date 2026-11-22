@@ -3,14 +3,15 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import VixCompareChart from "./VixCompareChart";
-import MacroCatalystModal, { CatalystType } from "./MacroCatalystModal";
+import MacroCatalysts from "./MacroCatalysts";
+import EarningsWeekCalendar from "./EarningsWeekCalendar";
 import DcaAdvisorDrawer, { DcaRecommendation } from "./DcaAdvisorDrawer";
 import FearGreedGauge from "./FearGreedGauge";
 import SectorRotationChart from "./SectorRotationChart";
+import MacroRegimeCard from "./MacroRegimeCard";
 import {
   Sparkles,
   Loader2,
-  Calendar,
   AlertCircle,
   ChevronRight,
   ShieldCheck,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { BrokerFilter, DashboardData } from "@/types/trading212";
 import { cleanTicker } from "@/lib/utils";
+import { fetchDashboardData } from "@/lib/dashboardClient";
 
 interface MacroRadarViewProps {
   currentBroker: BrokerFilter;
@@ -38,7 +40,6 @@ export default function MacroRadarView({
   const [advisorData, setAdvisorData] = useState<DcaRecommendation | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [isAdvisorDrawerOpen, setIsAdvisorDrawerOpen] = useState(false);
-  const [activeCatalyst, setActiveCatalyst] = useState<CatalystType | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const effectiveAmount = customAmount ? parseFloat(customAmount) || selectedAmount : selectedAmount;
@@ -46,6 +47,7 @@ export default function MacroRadarView({
   // Consultar posiciones de la cartera para marcar automáticamente qué acciones tiene ya el usuario
   const { data: dashboardData } = useQuery<DashboardData>({
     queryKey: ["portfolio-dashboard", currentBroker],
+    queryFn: () => fetchDashboardData(currentBroker),
     staleTime: 60 * 1000,
   });
 
@@ -145,84 +147,16 @@ export default function MacroRadarView({
         </div>
       </div>
 
+      {/* 0.5. Régimen Macroeconómico Global (ai4trade Market Intel) */}
+      <MacroRegimeCard />
+
       {/* 1. Gráfico Doble Sincronizado Índice vs VIX */}
       <VixCompareChart />
+      <EarningsWeekCalendar />
 
       {/* 2. Grid de Catalizadores Macro y Lanzador del Asistente IA */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        {/* Tarjeta A: Calendario Macro & Tipos de Interés (1 Columna, Clickable) */}
-        <div className="border border-white/[0.06] rounded-xl bg-[#080b11]/70 p-3 sm:p-4 font-mono text-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-1.5 text-zinc-400 text-[11px] uppercase tracking-wider mb-2.5 pb-1 border-b border-white/[0.06]">
-              <div className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-sky-400" />
-                <span>Catalizadores Macro</span>
-              </div>
-              <span className="text-[9px] text-zinc-500 font-sans">Toca para informe</span>
-            </div>
-
-            <div className="space-y-2">
-              {/* FED */}
-              <div
-                onClick={() => setActiveCatalyst("FED")}
-                className="p-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.04] hover:border-sky-500/40 cursor-pointer transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="text-[10px] text-zinc-400 group-hover:text-sky-300 font-bold transition-colors">
-                    🇺🇸 Reserva Federal (FED)
-                  </div>
-                  <ChevronRight className="w-3 h-3 text-zinc-600 group-hover:text-sky-300 transition-colors" />
-                </div>
-                <div className="flex items-center justify-between mt-1 font-bold text-zinc-200">
-                  <span>Decisión Tipos</span>
-                  <span className="text-sky-400">18 Dic</span>
-                </div>
-                <div className="text-[9px] text-zinc-400 mt-0.5">Expectativa: -25 pb (CME 68.4%)</div>
-              </div>
-
-              {/* BCE */}
-              <div
-                onClick={() => setActiveCatalyst("ECB")}
-                className="p-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.04] hover:border-indigo-500/40 cursor-pointer transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="text-[10px] text-zinc-400 group-hover:text-indigo-300 font-bold transition-colors">
-                    🇪🇺 Banco Central Europeo (BCE)
-                  </div>
-                  <ChevronRight className="w-3 h-3 text-zinc-600 group-hover:text-indigo-300 transition-colors" />
-                </div>
-                <div className="flex items-center justify-between mt-1 font-bold text-zinc-200">
-                  <span>Decisión Tipos</span>
-                  <span className="text-indigo-400">17 Dic</span>
-                </div>
-                <div className="text-[9px] text-zinc-400 mt-0.5">Consenso: -25 pb hacia 3.00%</div>
-              </div>
-
-              {/* IPC EE.UU. */}
-              <div
-                onClick={() => setActiveCatalyst("CPI")}
-                className="p-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.04] hover:border-emerald-500/40 cursor-pointer transition-all group"
-              >
-                <div className="flex items-center justify-between">
-                  <div className="text-[10px] text-zinc-400 group-hover:text-emerald-300 font-bold transition-colors">
-                    📊 Inflación EE.UU. (IPC / CPI)
-                  </div>
-                  <ChevronRight className="w-3 h-3 text-zinc-600 group-hover:text-emerald-300 transition-colors" />
-                </div>
-                <div className="flex items-center justify-between mt-1 font-bold text-zinc-200">
-                  <span>Dato IPC</span>
-                  <span className="text-emerald-400">12 Nov</span>
-                </div>
-                <div className="text-[9px] text-zinc-400 mt-0.5">Clave para volatilidad y VIX</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-3 pt-2 border-t border-white/[0.04] text-[9px] text-zinc-500 flex items-center justify-between">
-            <span>Régimen monetario</span>
-            <span className="text-zinc-300 font-medium">Informes de analistas</span>
-          </div>
-        </div>
+        <MacroCatalysts />
 
         {/* Tarjeta B: Lanzador Minimalista del Asistente de Asignación IA (2 Columnas) */}
         <div className="md:col-span-2 border border-white/[0.06] rounded-xl bg-[#080b11]/70 p-4 sm:p-5 font-mono text-xs flex flex-col justify-between relative overflow-hidden">
@@ -337,12 +271,6 @@ export default function MacroRadarView({
           </div>
         </div>
       </div>
-
-      {/* Modal 1: Ficha de Catalizador Macro */}
-      <MacroCatalystModal
-        catalystId={activeCatalyst}
-        onClose={() => setActiveCatalyst(null)}
-      />
 
       {/* Modal 2: Vista Dedicada a Pantalla Completa del Asistente IA (DcaAdvisorDrawer) */}
       <DcaAdvisorDrawer

@@ -4,6 +4,8 @@ import {
   T212Transaction,
 } from "@/types/trading212";
 import { getEurConversionRate, fetchMultipleQuotes } from "./quotes";
+import type { ChartEvent } from "@/types/trading212";
+import { normalizeOrderFills } from "./t212Orders";
 
 const BASE_URL = process.env.T212_BASE_URL || "https://live.trading212.com/api/v0";
 const API_KEY = process.env.T212_API_KEY || "";
@@ -23,6 +25,7 @@ interface ApiCache<T> {
 let cachedSummary: ApiCache<T212AccountSummary> | null = null;
 let cachedPositions: ApiCache<T212Position[]> | null = null;
 let cachedTransactions: ApiCache<T212Transaction[]> | null = null;
+let cachedOrders: ApiCache<ChartEvent[]> | null = null;
 const CACHE_TTL_MS = 30 * 1000;
 const pending = new Map<string, Promise<unknown>>();
 
@@ -37,6 +40,27 @@ function coalesce<T>(key: string, load: () => Promise<T>): Promise<T> {
 export function getAccountSummary(force = false) { return coalesce("summary", () => loadAccountSummary(force)); }
 export function getPositions(force = false) { return coalesce("positions", () => loadPositions(force)); }
 export function getCashTransactions(limit = 50, force = false) { return coalesce("transactions", () => loadCashTransactions(limit, force)); }
+
+export function getOrderEvents(force = false): Promise<ChartEvent[]> {
+  return coalesce("orders", async () => {
+    if (!force && cachedOrders && Date.now() - cachedOrders.timestamp < 5 * 60_000) return cachedOrders.data;
+    let endpoint: string | null = "/equity/history/orders?limit=50";
+    const seen = new Set<string>();
+    const items: unknown[] = [];
+    while (endpoint) {
+      if (seen.has(endpoint) || seen.size >= 100) throw new Error("Histórico de órdenes incompleto");
+      seen.add(endpoint);
+      const page: { items: unknown[]; nextPagePath?: string } = await t212Fetch(endpoint);
+      if (!Array.isArray(page.items)) throw new Error("Histórico de órdenes no válido");
+      items.push(...page.items);
+      endpoint = page.nextPagePath?.replace(/^\/api\/v0/, "") || null;
+      if (endpoint && !endpoint.startsWith("/equity/history/orders?")) throw new Error("Paginación de órdenes no válida");
+    }
+    const data = normalizeOrderFills(items);
+    cachedOrders = { data, timestamp: Date.now() };
+    return data;
+  });
+}
 
 function getAuthHeader(): string {
   const key = process.env.T212_API_KEY || API_KEY;
@@ -103,6 +127,7 @@ export function clearApiCache(): void {
   cachedSummary = null;
   cachedPositions = null;
   cachedTransactions = null;
+  cachedOrders = null;
 }
 
 async function loadAccountSummary(force = false): Promise<T212AccountSummary> {
