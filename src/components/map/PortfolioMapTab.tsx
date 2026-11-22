@@ -87,8 +87,8 @@ export default function PortfolioMapTab({
     sueloPctInLargoPlazo,
     conviccionPctInLargoPlazo,
   } = useMemo(() => {
-    const defaultTactical = ["CVX", "LLY", "VST", "SPCX"];
-    const defaultLongTermStocks = ["NVDA", "AVGO", "NFLX"];
+    const defaultTactical = ["CVX", "LLY", "VST"];
+    const defaultLongTermStocks = ["NVDA", "AVGO", "NFLX", "SPCX"];
 
     const lp: T212Position[] = [];
     const tac: T212Position[] = [];

@@ -14,7 +14,7 @@ warnings.simplefilter('ignore')
 def is_etf(symbol, name=''):
     s = symbol.upper().split('_')[0].split('.')[0]
     known = {
-        'IUSQ', '6AQQ', 'IS3N', 'IUSN', 'SPCX', 'IS0E', 'VWCE', 'IWDA', 'SPY', 'QQQ', 'VOO', 'VTI',
+        'IUSQ', '6AQQ', 'IS3N', 'IUSN', 'IS0E', 'VWCE', 'IWDA', 'SPY', 'QQQ', 'VOO', 'VTI',
         'VGWE', 'VGWL', 'VHYL', 'VUSA', 'VUAA', 'SXR8', 'CSPX', 'QDVE', 'MEUD', 'EQAC', 'SCHD'
     }
     if s in known:

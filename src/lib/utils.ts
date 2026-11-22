@@ -83,7 +83,7 @@ export function formatUsd(value: number, includeSign: boolean = false): string {
 // Conjunto amplio de tickers conocidos de ETFs globales y europeos
 const KNOWN_ETF_TICKERS = new Set([
   // Core Global & MSCI/FTSE ETFs
-  "IUSQ", "6AQQ", "IS3N", "IUSN", "IS0E", "SPCX", "VWCE", "IWDA", "EUNL", "SWDA",
+  "IUSQ", "6AQQ", "IS3N", "IUSN", "IS0E", "VWCE", "IWDA", "EUNL", "SWDA",
   // Vanguard ETFs
   "VGWE", "VGWL", "VHYL", "VUSA", "VUAA", "VTI", "VOO", "VT", "VXUS", "VIG", "VYM", "VNQ", "BND",
   // iShares / Amundi / Invesco / Xtrackers

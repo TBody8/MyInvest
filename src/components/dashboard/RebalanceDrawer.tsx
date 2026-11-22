@@ -91,7 +91,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
     if (userChoice === "largo_plazo") return "conviccion";
 
     // Defaults alineados con PortfolioMapTab
-    const defaultTactical = ["CVX", "LLY", "VST", "SPCX"];
+    const defaultTactical = ["CVX", "LLY", "VST"];
     if (defaultTactical.includes(clean)) return "tactica";
     return "conviccion";
   };
@@ -388,11 +388,10 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
             <div className="flex items-center gap-2 flex-wrap">
               <button
                 onClick={() => setIsTimingFilterActive(!isTimingFilterActive)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all ${
-                  isTimingFilterActive
-                    ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
-                    : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
-                }`}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all ${isTimingFilterActive
+                  ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+                  : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
+                  }`}
                 title="Evalúa RSI, analistas y momento de entrada antes de asignar"
               >
                 <Sparkles className={`w-3.5 h-3.5 ${isTimingFilterActive ? "text-emerald-400" : "text-zinc-500"}`} />
@@ -477,11 +476,10 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
             </div>
 
             {/* Liquidez en Reserva (Pólvora Seca) */}
-            <div className={`p-2 sm:p-2.5 rounded-xl border space-y-0.5 ${
-              analysis.reservedLiquidity > 0
-                ? "bg-amber-500/[0.06] border-amber-500/30"
-                : "bg-white/[0.02] border-white/[0.06]"
-            }`}>
+            <div className={`p-2 sm:p-2.5 rounded-xl border space-y-0.5 ${analysis.reservedLiquidity > 0
+              ? "bg-amber-500/[0.06] border-amber-500/30"
+              : "bg-white/[0.02] border-white/[0.06]"
+              }`}>
               <span className="text-[10px] text-amber-300 flex items-center gap-1">
                 <Droplets className="w-3 h-3 text-amber-400" />
                 <span>Pólvora Seca (Liquidez)</span>
@@ -534,13 +532,12 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
 
                           {/* Tag de Bolsa del Mapa */}
                           <span
-                            className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase tracking-wider ${
-                              it.bag === "suelo"
-                                ? "bg-sky-500/10 text-sky-300 border border-sky-500/20"
-                                : it.bag === "conviccion"
+                            className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase tracking-wider ${it.bag === "suelo"
+                              ? "bg-sky-500/10 text-sky-300 border border-sky-500/20"
+                              : it.bag === "conviccion"
                                 ? "bg-indigo-500/10 text-indigo-300 border border-indigo-500/20"
                                 : "bg-amber-500/10 text-amber-300 border border-amber-500/20"
-                            }`}
+                              }`}
                           >
                             {it.bag === "suelo" ? "Suelo" : it.bag === "conviccion" ? "Convicción" : "Táctica"}
                           </span>
@@ -570,14 +567,13 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
                         <button
                           type="button"
                           onClick={() => setExpandedDetailsTicker(isExpanded ? null : it.ticker)}
-                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-all active:scale-95 ${
-                            opp.badgeColor === "emerald"
-                              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                              : opp.badgeColor === "amber"
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-all active:scale-95 ${opp.badgeColor === "emerald"
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+                            : opp.badgeColor === "amber"
                               ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
                               : opp.badgeColor === "sky"
-                              ? "bg-sky-500/10 border-sky-500/30 text-sky-300"
-                              : "bg-rose-500/10 border-rose-500/30 text-rose-400"
+                                ? "bg-sky-500/10 border-sky-500/30 text-sky-300"
+                                : "bg-rose-500/10 border-rose-500/30 text-rose-400"
                             }`}
                           title="Toca para ver razones cuantitativas de timing"
                         >

@@ -20,7 +20,8 @@ async function runTests() {
     { pos: { ticker: "6AQQ", name: "Amundi NASDAQ-100 UCITS ETF" }, expected: true, label: "6AQQ Amundi Nasdaq" },
     { pos: { ticker: "IS0E", name: "iShares MSCI World Small Cap UCITS ETF" }, expected: true, label: "IS0E iShares Small Cap" },
     { pos: { ticker: "SPCX", name: "SPDR S&P 500 UCITS ETF" }, expected: true, label: "SPCX SPDR S&P 500" },
-    // Stocks (must be FALSE)
+    // Stocks & Private/Conviction assets (must be FALSE)
+    { pos: { ticker: "SPCX", name: "Space Exploration Technologies" }, expected: false, label: "SPCX SpaceX (Acción/Convicción)" },
     { pos: { ticker: "NVDA", name: "NVIDIA Corporation" }, expected: false, label: "NVDA (Acción individual)" },
     { pos: { ticker: "AVGO", name: "Broadcom Inc." }, expected: false, label: "AVGO (Acción individual)" },
     { pos: { ticker: "NFLX", name: "Netflix Inc." }, expected: false, label: "NFLX (Acción individual)" },

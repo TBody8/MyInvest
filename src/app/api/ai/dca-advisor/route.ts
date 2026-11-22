@@ -105,8 +105,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     });
 
     // 2. Clasificación estricta en 3 grupos (Suelo, Convicción y Bolsa Táctica)
-    const defaultTactical = ["CVX", "LLY", "VST", "SPCX"];
-    const defaultLongTerm = ["NVDA", "AVGO", "NFLX"];
+    const defaultTactical = ["CVX", "LLY", "VST"];
+    const defaultLongTerm = ["NVDA", "AVGO", "NFLX", "SPCX"];
 
     const sueloPositions: typeof portfolioPositions = [];
     const conviccionPositions: typeof portfolioPositions = [];
@@ -181,7 +181,7 @@ De los ${amount} € totales a aportar, debes generar EXACTAMENTE 3 ASIGNACIONES
 
 1. TRAMO 1: EXACTAMENTE ${sueloAmount} € (60%) al SUELO TRONCAL (ETFs: IUSQ, IS3N o IUSN). Refuerza el activo troncal para blindar el suelo.
 2. TRAMO 2: EXACTAMENTE ${conviccionAmount} € (20%) a una EMPRESA DE CONVICCIÓN a largo plazo del GRUPO 2 (${conviccionPositions.map(p => p.ticker).join(", ")}).
-   ¡PROHIBICIÓN TOTAL!: ESTÁ TERMINANTEMENTE PROHIBIDO ASIGNAR EL TRAMO 2 A NINGUNA EMPRESA DEL GRUPO 3 (Bolsa Táctica: ${tacticaPositions.map(p => p.ticker).join(", ")}). Chevron (CVX), Eli Lilly (LLY), Vistra (VST) y SpaceX (SPCX) son operaciones tácticas de corto plazo y JAMÁS se promedia a la baja en ellas según la página 59 de Abel Castro.
+   ¡PROHIBICIÓN TOTAL!: ESTÁ TERMINANTEMENTE PROHIBIDO ASIGNAR EL TRAMO 2 A NINGUNA EMPRESA DEL GRUPO 3 (Bolsa Táctica: ${tacticaPositions.map(p => p.ticker).join(", ")}). Chevron (CVX), Eli Lilly (LLY) y Vistra (VST) son operaciones tácticas de corto plazo y JAMÁS se promedia a la baja en ellas según la página 59 de Abel Castro.
    El Tramo 2 DEBE ir obligatoriamente a una de tus convicciones reales de largo plazo (${conviccionPositions.map(p => p.ticker).join(", ")}) que esté más retrasada en peso y lejos del tope del 10%.
 3. TRAMO 3: EXACTAMENTE ${polvoraAmount} € (20%) a PÓLVORA SECA / RESERVA TÁCTICA ("CASH"). Este dinero NO se gasta automáticamente; se acumula en liquidez para swing.
 
