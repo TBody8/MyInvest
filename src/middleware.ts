@@ -1,47 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
+import { accessConfigured, requestOrigin, sessionCookieName, validSession } from "@/lib/accessSession";
 
-// This is a private single-owner dashboard. An unconfigured production instance
-// must never expose the portfolio or mutation/API routes to the public internet.
 export async function middleware(request: NextRequest) {
-  const username = process.env.APP_ACCESS_USER;
-  const password = process.env.APP_ACCESS_PASSWORD;
-  if (!username || !password || password.length < 20) {
+  if (!accessConfigured()) {
     if (process.env.NODE_ENV !== "production") return NextResponse.next();
     return new NextResponse("Acceso no configurado.", {
       status: 503, headers: { "Cache-Control": "no-store" },
     });
   }
 
-  const header = request.headers.get("authorization") || "";
-  let suppliedUser = "";
-  let suppliedPassword = "";
-  if (header.startsWith("Basic ") && header.length < 8192) {
-    try {
-      const decoded = atob(header.slice(6));
-      const separator = decoded.indexOf(":");
-      if (separator >= 0) {
-        suppliedUser = decoded.slice(0, separator);
-        suppliedPassword = decoded.slice(separator + 1);
-      }
-    } catch { /* Invalid Basic credentials remain unauthenticated. */ }
+  const pathname = request.nextUrl.pathname;
+  if (pathname === "/api/auth/login" || pathname === "/api/auth/logout") return NextResponse.next();
+
+  const authenticated = await validSession(request.cookies.get(sessionCookieName())?.value);
+  const browserOrigin = requestOrigin(request);
+  if (pathname === "/login") {
+    return authenticated ? NextResponse.redirect(new URL("/", browserOrigin || request.url)) : NextResponse.next();
   }
-  const digest = async (value: string) =>
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
-  const [userHash, expectedUserHash, passHash, expectedPassHash] = await Promise.all([
-    digest(suppliedUser), digest(username), digest(suppliedPassword), digest(password),
-  ]);
-  let difference = 0;
-  for (let i = 0; i < 32; i++) {
-    difference |= userHash[i] ^ expectedUserHash[i];
-    difference |= passHash[i] ^ expectedPassHash[i];
+  if (authenticated) {
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   }
-  if (difference !== 0) {
-    return new NextResponse("Autenticación requerida.", {
-      status: 401,
-      headers: { "WWW-Authenticate": 'Basic realm="MyInvest", charset="UTF-8"', "Cache-Control": "no-store" },
-    });
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "Sesión caducada. Vuelve a iniciar sesión." },
+      { status: 401, headers: { "Cache-Control": "no-store" } });
   }
-  return NextResponse.next();
+  return NextResponse.redirect(new URL("/login", browserOrigin || request.url));
 }
 
 export const config = {

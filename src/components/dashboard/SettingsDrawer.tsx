@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { X, Camera, Check, Server, Clock, KeyRound, Wallet } from "lucide-react";
+import { X, Camera, Check, Server, Clock, KeyRound, Wallet, LogOut } from "lucide-react";
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -47,6 +47,16 @@ export default function SettingsDrawer({
     }
   };
 
+  const logout = async () => {
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+      if (!response.ok) throw new Error("No se pudo cerrar la sesión.");
+      window.location.replace("/login");
+    } catch {
+      setErrorMsg("No se pudo cerrar la sesión. Vuelve a intentarlo.");
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150">
       <div
@@ -75,6 +85,10 @@ export default function SettingsDrawer({
             className="flex w-full items-center justify-between rounded-lg border border-sky-400/20 bg-sky-400/5 p-3 text-left text-zinc-100 hover:bg-sky-400/10">
             <span className="flex items-center gap-2"><Wallet size={16} className="text-sky-400" />Plan de dinero</span>
             <span className="text-[10px] text-zinc-400">Ver reparto →</span>
+          </button>
+          <button type="button" onClick={logout}
+            className="flex w-full items-center gap-2 rounded-lg border border-white/10 p-3 text-left text-zinc-300 hover:bg-white/5 hover:text-white">
+            <LogOut size={15} aria-hidden="true" /> Cerrar sesión
           </button>
           {/* Estado API */}
           <div className="p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.04]">
