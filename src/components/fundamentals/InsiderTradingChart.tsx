@@ -23,18 +23,51 @@ import {
   X,
   Search,
 } from "lucide-react";
-import { InsiderTradingData } from "@/lib/insiderTradingServer";
+import type { InsiderTradingData, InsiderTimelinePoint, InsiderTransactionItem, InsiderAmountRange } from "@/lib/insiderTradingServer";
 
 interface InsiderTradingChartProps {
   ticker: string;
 }
 
-const formatUsd = (val: number) => {
-  if (Math.abs(val) >= 1_000_000_000) return `$${(val / 1_000_000_000).toFixed(2)}B`;
-  if (Math.abs(val) >= 1_000_000) return `$${(val / 1_000_000).toFixed(2)}M`;
-  if (Math.abs(val) >= 1_000) return `$${(val / 1_000).toFixed(1)}k`;
-  return `$${val.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+const formatMoney = (val: number | null, currency: string | null) => {
+  if (val == null || !Number.isFinite(val)) return "N/D";
+  const amount = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 }).format(val);
+  return currency ? `${amount} ${currency}` : `${amount} (moneda no verificada)`;
 };
+const formatRange = (range?: InsiderAmountRange) => {
+  if (!range || range.min == null) return "No determinable";
+  return `${formatMoney(range.min, "USD")} – ${range.max == null ? "sin límite declarado" : formatMoney(range.max, "USD")}`;
+};
+const formatDeclaredRange = (tx: InsiderTransactionItem) =>
+  tx.amountLow == null ? "Rango no informado" :
+    `${formatMoney(tx.amountLow, "USD")} – ${tx.amountHigh == null ? "sin límite declarado" : formatMoney(tx.amountHigh, "USD")}`;
+const congressAction = (tx: InsiderTransactionItem) => {
+  const action = tx.declaredAction === "purchase" ? "COMPRA DECLARADA" :
+    tx.declaredAction === "sale" ? (tx.partialSale ? "VENTA PARCIAL DECLARADA" : "VENTA DECLARADA") : "CAMBIO DECLARADO";
+  return tx.instrumentType === "stock" ? action :
+    `${action} · ${tx.instrumentType === "option" ? "OPCIÓN" : "ACTIVO SIN TIPO CONFIRMADO"}`;
+};
+const ownerLabel = (owner?: string) => ({
+  self: "Congresista", spouse: "Cónyuge", joint: "Cuenta conjunta", dependent_child: "Hijo/a dependiente",
+  not_indicated: "No indicado",
+}[owner ?? "not_indicated"] ?? owner ?? "No indicado");
+
+/** Complementary halves share the SAME chart coordinate on mixed days. */
+function InsiderEventDot({ cx, cy, payload, type }: {
+  cx?: number; cy?: number; payload?: InsiderTimelinePoint; type: "buy" | "sell";
+}) {
+  if (cx == null || cy == null || !payload || !(type === "buy" ? payload.hasBuy : payload.hasSell)) return <g />;
+  const mixed = payload.hasBuy && payload.hasSell;
+  const r = mixed ? 6 : 5;
+  const fill = type === "buy" ? "#10b981" : "#f43f5e";
+  return <g data-insider-event={type} role="img" aria-label={`${type === "buy" ? "Compras" : "Ventas"}: ${type === "buy" ? payload.buyCount : payload.sellCount}`}>
+    {mixed ? <path d={type === "buy"
+      ? `M ${cx-r} ${cy} A ${r} ${r} 0 0 1 ${cx+r} ${cy} Z`
+      : `M ${cx+r} ${cy} A ${r} ${r} 0 0 1 ${cx-r} ${cy} Z`}
+      fill={fill} stroke="#080b11" strokeWidth={1} />
+      : <circle cx={cx} cy={cy} r={r} fill={fill} stroke="#080b11" strokeWidth={1.5} />}
+  </g>;
+}
 
 export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps) {
   const [period, setPeriod] = useState<"6m" | "1y" | "2y">("1y");
@@ -56,7 +89,7 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
   }, [isModalOpen]);
 
   const { data, isPending, error, refetch, isFetching } = useQuery<InsiderTradingData>({
-    queryKey: ["company-insiders", ticker, period, source],
+    queryKey: ["company-insiders-v4", ticker, period, source],
     queryFn: async () => {
       const res = await fetch(
         `/api/fundamentals/insiders?ticker=${encodeURIComponent(ticker)}&period=${period}&source=${source}`
@@ -71,12 +104,17 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
   const timeline = data?.timeline || [];
   const summary = data?.summary;
   const transactions = data?.transactions || [];
-
+  const unavailable = data?.coverage?.status === "unavailable";
   const isCongress = source === "congress";
-  const sourceTitle = isCongress ? "Congreso de EE.UU. (STOCK Act)" : "Altos Cargos (SEC Form 4)";
+  const formatUsd = (value: number | null) => formatMoney(value, data?.transactionCurrency ?? null);
+  const coverageNotice = unavailable
+    ? <p role="status" className="text-[11px] text-zinc-400">Fuente no disponible; no equivale a cero operaciones.</p>
+    : null;
+
+  const sourceTitle = isCongress ? "Congreso de EE.UU. (STOCK Act)" : "Directivos e insiders (Yahoo Finance)";
   const sourceSubtitle = isCongress
     ? "Compras y ventas declaradas por senadores y congresistas de EE.UU."
-    : "Compras y ventas de CEOs, CFOs y directores sobre la curva";
+    : "Registros del proveedor; no verificados directamente contra SEC Form 4";
 
   // Filtrado de transacciones para el modal
   const filteredModalTransactions = useMemo(() => {
@@ -92,22 +130,22 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
   }, [transactions, modalSearch]);
 
   const diagnosis = useMemo(() => {
-    if (!summary) return { label: "Sin Datos", color: "text-zinc-400", icon: null };
+    if (!summary) return { label: "Sin datos verificables", color: "text-zinc-400", icon: null };
     if (summary.buyCount > summary.sellCount) {
       return {
-        label: isCongress ? "Compras Políticas" : "Acumulación Directiva",
+        label: "Más compras registradas",
         color: "text-emerald-400",
         icon: <TrendingUp className="w-3.5 h-3.5 text-emerald-400 inline" />,
       };
     }
-    if (summary.sellCount > 0) {
+    if (summary.sellCount > summary.buyCount) {
       return {
-        label: isCongress ? "Ventas Políticas" : "Toma de Beneficios",
+        label: "Más ventas registradas",
         color: "text-amber-300",
         icon: <TrendingDown className="w-3.5 h-3.5 text-amber-400 inline" />,
       };
     }
-    return { label: "Sin Movimientos", color: "text-zinc-400", icon: null };
+    return { label: summary.buyCount ? "Igual número de compras y ventas" : "Sin compras/ventas identificadas en los registros recibidos", color: "text-zinc-400", icon: null };
   }, [summary, isCongress]);
 
   // Función reutilizable para renderizar el gráfico con control de interacción
@@ -146,13 +184,14 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
             domain={["auto", "auto"]}
             fontSize={9}
             stroke="#71717a"
-            tickFormatter={(v: number) => `$${v}`}
+            tickFormatter={(v: number) => `${v} ${data?.currency || ""}`}
             tickLine={false}
             axisLine={{ stroke: "#ffffff", strokeOpacity: 0.1 }}
             width={40}
           />
           <Tooltip
-            content={<CustomInsiderTooltip isInteracting={isInteracting} isCongress={isCongress} />}
+            content={<CustomInsiderTooltip isInteracting={isInteracting} isCongress={isCongress}
+              currency={data?.currency ?? null} transactionCurrency={data?.transactionCurrency ?? null} />}
             cursor={
               isInteracting
                 ? { stroke: "#ffffff", strokeWidth: 1, strokeDasharray: "3 3", opacity: 0.25 }
@@ -179,12 +218,8 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
             stroke="transparent"
             legendType="none"
             isAnimationActive={false}
-            dot={{
-              r: 5,
-              fill: "#10b981",
-              stroke: "#064e3b",
-              strokeWidth: 2,
-            }}
+            activeDot={false}
+            dot={props => <InsiderEventDot key={`buy-${props.index}`} cx={props.cx} cy={props.cy} payload={props.payload} type="buy" />}
           />
 
           {/* Puntos de VENTA (Rojos) */}
@@ -195,12 +230,8 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
             stroke="transparent"
             legendType="none"
             isAnimationActive={false}
-            dot={{
-              r: 5,
-              fill: "#f43f5e",
-              stroke: "#881337",
-              strokeWidth: 2,
-            }}
+            activeDot={false}
+            dot={props => <InsiderEventDot key={`sell-${props.index}`} cx={props.cx} cy={props.cy} payload={props.payload} type="sell" />}
           />
         </ComposedChart>
       </ResponsiveContainer>
@@ -248,23 +279,21 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
             <div className="inline-flex p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[10px]">
               <button
                 onClick={() => setSource("insiders")}
-                className={`flex items-center gap-1 px-2 py-0.5 rounded font-bold transition-colors ${
-                  source === "insiders"
-                    ? "bg-sky-500/20 text-sky-300 border border-sky-500/30"
-                    : "text-zinc-400 hover:text-zinc-200 border border-transparent"
-                }`}
-                title="Declaraciones SEC Form 4 de directores y ejecutivos"
+                className={`flex items-center gap-1 px-2 py-0.5 rounded font-bold transition-colors ${source === "insiders"
+                  ? "bg-sky-500/20 text-sky-300 border border-sky-500/30"
+                  : "text-zinc-400 hover:text-zinc-200 border border-transparent"
+                  }`}
+                title="Registros de insiders de Yahoo Finance; cobertura parcial"
               >
                 <Users className="w-2.5 h-2.5" />
                 <span>Directivos</span>
               </button>
               <button
                 onClick={() => setSource("congress")}
-                className={`flex items-center gap-1 px-2 py-0.5 rounded font-bold transition-colors ${
-                  source === "congress"
-                    ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                    : "text-zinc-400 hover:text-zinc-200 border border-transparent"
-                }`}
+                className={`flex items-center gap-1 px-2 py-0.5 rounded font-bold transition-colors ${source === "congress"
+                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                  : "text-zinc-400 hover:text-zinc-200 border border-transparent"
+                  }`}
                 title="Declaraciones públicas del Congreso de EE.UU. (STOCK Act)"
               >
                 <Landmark className="w-2.5 h-2.5" />
@@ -316,7 +345,7 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
             <span className="text-[11px]">
               {isCongress
                 ? "Consultando declaraciones del Congreso (STOCK Act)…"
-                : "Consultando declaraciones SEC Form 4 de directivos…"}
+                : "Consultando registros de insiders de Yahoo Finance…"}
             </span>
           </div>
         )}
@@ -330,13 +359,14 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
           </div>
         )}
 
-        {!isPending && !error && timeline.length === 0 && (
+        {!isPending && !error && coverageNotice}
+        {!isPending && !error && !unavailable && transactions.length === 0 && (
           <p className="text-zinc-400 py-4 text-center text-[11px]">
-            No hay operaciones registradas para {ticker} en este periodo.
+            No se han recibido operaciones para {ticker} en este período dentro de la cobertura del proveedor.
           </p>
         )}
 
-        {!isPending && !error && timeline.length > 0 && (
+        {!isPending && !error && !unavailable && (
           <>
             {/* 2. Barra Métrica Horizontal Compacta (Linear Style) */}
             {summary && (
@@ -344,7 +374,7 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
                   <span className="text-zinc-400">{isCongress ? "Compras Congreso:" : "Compras:"}</span>
-                  <span className="font-bold text-emerald-400">{formatUsd(summary.totalBoughtUsd)}</span>
+                   <span className="font-bold text-emerald-400">{isCongress ? formatRange(summary.boughtRange) : formatUsd(summary.totalBoughtUsd)}</span>
                   <span className="text-zinc-500 text-[10px]">({summary.buyCount} tx)</span>
                 </div>
 
@@ -353,31 +383,30 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                 <div className="flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-rose-400 inline-block" />
                   <span className="text-zinc-400">{isCongress ? "Ventas Congreso:" : "Ventas:"}</span>
-                  <span className="font-bold text-rose-400">{formatUsd(summary.totalSoldUsd)}</span>
+                   <span className="font-bold text-rose-400">{isCongress ? formatRange(summary.soldRange) : formatUsd(summary.totalSoldUsd)}</span>
                   <span className="text-zinc-500 text-[10px]">({summary.sellCount} tx)</span>
                 </div>
 
                 <div className="w-px h-3.5 bg-white/10 hidden sm:block" />
 
                 <div className="flex items-center gap-1.5">
-                  <span className="text-zinc-400">Neto:</span>
+                   <span className="text-zinc-400">{isCongress ? "Neto posible:" : "Neto:"}</span>
                   <span
-                    className={`font-bold ${summary.netFlowUsd > 0
-                      ? "text-emerald-400"
-                      : summary.netFlowUsd < 0
+                     className={`font-bold ${(summary.netFlowUsd ?? 0) > 0
+                       ? "text-emerald-400"
+                       : (summary.netFlowUsd ?? 0) < 0
                         ? "text-rose-400"
                         : "text-zinc-300"
                       }`}
                   >
-                    {summary.netFlowUsd > 0 ? "+" : ""}
-                    {formatUsd(summary.netFlowUsd)}
+                     {isCongress ? formatRange(summary.netRange) : <>{summary.netFlowUsd != null && summary.netFlowUsd > 0 ? "+" : ""}{formatUsd(summary.netFlowUsd)}</>}
                   </span>
                 </div>
 
                 <div className="w-px h-3.5 bg-white/10 hidden sm:block" />
 
                 <div className="flex items-center gap-1.5">
-                  <span className="text-zinc-400">Diagnóstico:</span>
+                  <span className="text-zinc-400">Recuento:</span>
                   <span className={`font-bold flex items-center gap-1 ${diagnosis.color}`}>
                     {diagnosis.icon}
                     {diagnosis.label}
@@ -400,7 +429,8 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
             </div>
 
             {/* 4. Gráfico Inline */}
-            <div className="pt-1">{renderChart("h-56 sm:h-64")}</div>
+            {timeline.length > 0 ? <div className="pt-1">{renderChart("h-56 sm:h-64")}</div> :
+              <p className="py-3 text-zinc-400">Cotización no disponible: las declaraciones permanecen en el historial.</p>}
 
             {/* 5. Tabla Desplegable con el Historial de Transacciones Inline */}
             {transactions.length > 0 && (
@@ -420,13 +450,13 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                     <table className="w-full text-left text-[11px]">
                       <thead className="bg-white/[0.04] text-zinc-400 border-b border-white/[0.06] sticky top-0">
                         <tr>
-                          <th className="py-2 px-3">Fecha</th>
+                           <th className="py-2 px-3">{isCongress ? "Operación / Publicación" : "Fecha"}</th>
                           <th className="py-2 px-3">{isCongress ? "Congresista / Senador" : "Directivo"}</th>
-                          <th className="py-2 px-3">{isCongress ? "Cámara / Rango" : "Cargo"}</th>
+                           <th className="py-2 px-3">{isCongress ? "Cámara / Titular" : "Cargo"}</th>
                           <th className="py-2 px-3">Tipo</th>
-                          <th className="py-2 px-3 text-right">Títulos</th>
-                          <th className="py-2 px-3 text-right">Precio</th>
-                          <th className="py-2 px-3 text-right">Valor Estimado</th>
+                           {!isCongress && <th className="py-2 px-3 text-right">Títulos</th>}
+                           {!isCongress && <th className="py-2 px-3 text-right">Precio</th>}
+                           <th className="py-2 px-3 text-right">{isCongress ? "Rango declarado / Origen" : "Valor Estimado"}</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-white/[0.04]">
@@ -449,25 +479,25 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
 
                           return (
                             <tr key={idx} className="hover:bg-white/[0.02] transition-colors">
-                              <td className="py-2 px-3 text-zinc-400 whitespace-nowrap">{tx.date}</td>
+                               <td className="py-2 px-3 text-zinc-400 whitespace-nowrap">{tx.date}{isCongress && <small className="block">Publicada: {tx.filingDate ?? "N/D"}</small>}{tx.chartDate && tx.chartDate !== tx.date && <small className="block">En curva: {tx.chartDate}</small>}</td>
                               <td className="py-2 px-3 text-white font-bold whitespace-nowrap">{tx.insider}</td>
-                              <td className="py-2 px-3 text-zinc-400 whitespace-nowrap">{tx.position}</td>
+                               <td className="py-2 px-3 text-zinc-400 whitespace-nowrap">{tx.position}{isCongress && <small className="block">Titular: {ownerLabel(tx.owner)}</small>}</td>
                               <td className="py-2 px-3 whitespace-nowrap">
                                 <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${badgeColor}`}>
-                                  {typeLabel}
+                                   {isCongress ? congressAction(tx) : typeLabel}
                                 </span>
                               </td>
-                              <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">
-                                {tx.shares ? tx.shares.toLocaleString("en-US") : "—"}
-                              </td>
-                              <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">
-                                {tx.price ? `$${tx.price.toFixed(2)}` : "—"}
-                              </td>
+                               {!isCongress && <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">
+                                 {tx.shares != null ? tx.shares.toLocaleString("es-ES") : "N/D"}
+                               </td>}
+                               {!isCongress && <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">
+                                 {tx.price != null ? formatUsd(tx.price) : "—"}
+                               </td>}
                               <td
                                 className={`py-2 px-3 text-right font-bold whitespace-nowrap ${isBuy ? "text-emerald-400" : isSell ? "text-rose-400" : "text-zinc-300"
                                   }`}
                               >
-                                {tx.value ? formatUsd(tx.value) : "—"}
+                                 {isCongress ? <>{formatDeclaredRange(tx)}<a href={tx.sourceUrl} target="_blank" rel="noopener noreferrer" className="block underline text-sky-300">Declaración oficial ↗</a></> : tx.value != null ? formatUsd(tx.value) : "N/D"}
                               </td>
                             </tr>
                           );
@@ -513,21 +543,19 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                 <div className="inline-flex p-0.5 rounded-lg bg-white/[0.06] border border-white/[0.08] text-[10px]">
                   <button
                     onClick={() => setSource("insiders")}
-                    className={`px-2 py-0.5 rounded font-bold transition-colors ${
-                      source === "insiders"
-                        ? "bg-sky-500/20 text-sky-300"
-                        : "text-zinc-400 hover:text-white"
-                    }`}
+                    className={`px-2 py-0.5 rounded font-bold transition-colors ${source === "insiders"
+                      ? "bg-sky-500/20 text-sky-300"
+                      : "text-zinc-400 hover:text-white"
+                      }`}
                   >
                     Directivos
                   </button>
                   <button
                     onClick={() => setSource("congress")}
-                    className={`px-2 py-0.5 rounded font-bold transition-colors ${
-                      source === "congress"
-                        ? "bg-amber-500/20 text-amber-300"
-                        : "text-zinc-400 hover:text-white"
-                    }`}
+                    className={`px-2 py-0.5 rounded font-bold transition-colors ${source === "congress"
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "text-zinc-400 hover:text-white"
+                      }`}
                   >
                     Congreso
                   </button>
@@ -557,6 +585,10 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
               </div>
             </div>
 
+            {isPending && <p role="status">Consultando registros del proveedor…</p>}
+            {error && <p role="alert">{error.message}</p>}
+            {!isPending && !error && coverageNotice}
+            {!isPending && !error && !unavailable && <>
             {/* Tarjetas KPI en el Modal */}
             {summary && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0 text-[11px]">
@@ -565,7 +597,7 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
                     {isCongress ? "Compras Congreso" : "Compras Directivas"}
                   </span>
-                  <p className="text-xs sm:text-base font-bold text-emerald-400">{formatUsd(summary.totalBoughtUsd)}</p>
+                   <p className="text-xs sm:text-base font-bold text-emerald-400">{isCongress ? formatRange(summary.boughtRange) : formatUsd(summary.totalBoughtUsd)}</p>
                   <span className="text-[9px] sm:text-[10px] text-zinc-500">{summary.buyCount} transacciones</span>
                 </div>
 
@@ -574,28 +606,27 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                     <span className="w-1.5 h-1.5 rounded-full bg-rose-400 inline-block" />
                     {isCongress ? "Ventas Congreso" : "Ventas Directivas"}
                   </span>
-                  <p className="text-xs sm:text-base font-bold text-rose-400">{formatUsd(summary.totalSoldUsd)}</p>
+                   <p className="text-xs sm:text-base font-bold text-rose-400">{isCongress ? formatRange(summary.soldRange) : formatUsd(summary.totalSoldUsd)}</p>
                   <span className="text-[9px] sm:text-[10px] text-zinc-500">{summary.sellCount} transacciones</span>
                 </div>
 
                 <div className="p-2 sm:p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-0.5">
-                  <span className="text-[9px] sm:text-[10px] text-zinc-500">Flujo Neto</span>
+                   <span className="text-[9px] sm:text-[10px] text-zinc-500">{isCongress ? "Neto posible" : "Flujo Neto"}</span>
                   <p
-                    className={`text-xs sm:text-base font-bold ${summary.netFlowUsd > 0
-                      ? "text-emerald-400"
-                      : summary.netFlowUsd < 0
+                     className={`text-xs sm:text-base font-bold ${(summary.netFlowUsd ?? 0) > 0
+                       ? "text-emerald-400"
+                       : (summary.netFlowUsd ?? 0) < 0
                         ? "text-rose-400"
                         : "text-zinc-300"
                       }`}
                   >
-                    {summary.netFlowUsd > 0 ? "+" : ""}
-                    {formatUsd(summary.netFlowUsd)}
+                     {isCongress ? formatRange(summary.netRange) : <>{summary.netFlowUsd != null && summary.netFlowUsd > 0 ? "+" : ""}{formatUsd(summary.netFlowUsd)}</>}
                   </p>
-                  <span className="text-[9px] sm:text-[10px] text-zinc-500">Saldo compras - ventas</span>
+                   <span className="text-[9px] sm:text-[10px] text-zinc-500">{isCongress ? "Límites calculados a partir de rangos declarados" : "Saldo compras - ventas"}</span>
                 </div>
 
                 <div className="p-2 sm:p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-0.5">
-                  <span className="text-[9px] sm:text-[10px] text-zinc-500">Sentimiento</span>
+                  <span className="text-[9px] sm:text-[10px] text-zinc-500">Recuento de operaciones</span>
                   <p className={`text-xs sm:text-base font-bold flex items-center gap-1 ${diagnosis.color}`}>
                     {diagnosis.icon}
                     <span>{diagnosis.label}</span>
@@ -626,7 +657,8 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                 </span>
               </div>
 
-              <div className="h-60 sm:h-72 md:h-80 w-full pt-1">{renderChart("h-full")}</div>
+               {timeline.length > 0 ? <div className="h-60 sm:h-72 md:h-80 w-full pt-1">{renderChart("h-full")}</div> :
+                 <p className="text-zinc-400">Cotización no disponible; consulta las declaraciones más abajo.</p>}
             </div>
 
             {/* Tabla Completa de Transacciones con Buscador */}
@@ -653,13 +685,13 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                 <table className="w-full text-left text-[11px]">
                   <thead className="bg-[#0b0e14] text-zinc-400 border-b border-white/[0.06] sticky top-0 z-10">
                     <tr>
-                      <th className="py-2 px-3">Fecha</th>
+                       <th className="py-2 px-3">{isCongress ? "Operación / Publicación" : "Fecha"}</th>
                       <th className="py-2 px-3">{isCongress ? "Político / Cámara" : "Directivo"}</th>
-                      <th className="py-2 px-3">{isCongress ? "Rango / Declaración" : "Cargo"}</th>
+                       <th className="py-2 px-3">{isCongress ? "Cámara / Titular" : "Cargo"}</th>
                       <th className="py-2 px-3">Tipo</th>
-                      <th className="py-2 px-3 text-right">Títulos</th>
-                      <th className="py-2 px-3 text-right">Precio</th>
-                      <th className="py-2 px-3 text-right">Valor Estimado</th>
+                       {!isCongress && <th className="py-2 px-3 text-right">Títulos</th>}
+                       {!isCongress && <th className="py-2 px-3 text-right">Precio</th>}
+                       <th className="py-2 px-3 text-right">{isCongress ? "Rango declarado / Origen" : "Valor Estimado"}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.04]">
@@ -682,25 +714,25 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
 
                       return (
                         <tr key={idx} className="hover:bg-white/[0.02] transition-colors">
-                          <td className="py-2 px-3 text-zinc-400 whitespace-nowrap">{tx.date}</td>
+                              <td className="py-2 px-3 text-zinc-400 whitespace-nowrap">{tx.date}{isCongress && <small className="block">Publicada: {tx.filingDate ?? "N/D"}</small>}{tx.chartDate && tx.chartDate !== tx.date && <small className="block">En curva: {tx.chartDate}</small>}</td>
                           <td className="py-2 px-3 text-white font-bold whitespace-nowrap">{tx.insider}</td>
-                          <td className="py-2 px-3 text-zinc-400 whitespace-nowrap">{tx.position}</td>
+                          <td className="py-2 px-3 text-zinc-400 whitespace-nowrap">{tx.position}{isCongress && <small className="block">Titular: {ownerLabel(tx.owner)}</small>}</td>
                           <td className="py-2 px-3 whitespace-nowrap">
                             <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${badgeColor}`}>
-                              {typeLabel}
+                                {isCongress ? congressAction(tx) : typeLabel}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">
-                            {tx.shares ? tx.shares.toLocaleString("en-US") : "—"}
-                          </td>
-                          <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">
-                            {tx.price ? `$${tx.price.toFixed(2)}` : "—"}
-                          </td>
+                          {!isCongress && <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">
+                            {tx.shares != null ? tx.shares.toLocaleString("es-ES") : "N/D"}
+                          </td>}
+                          {!isCongress && <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">
+                            {tx.price != null ? formatUsd(tx.price) : "—"}
+                          </td>}
                           <td
                             className={`py-2 px-3 text-right font-bold whitespace-nowrap ${isBuy ? "text-emerald-400" : isSell ? "text-rose-400" : "text-zinc-300"
                               }`}
                           >
-                            {tx.value ? formatUsd(tx.value) : "—"}
+                            {isCongress ? <>{formatDeclaredRange(tx)}<a href={tx.sourceUrl} target="_blank" rel="noopener noreferrer" className="block underline text-sky-300">Declaración oficial ↗</a></> : tx.value != null ? formatUsd(tx.value) : "N/D"}
                           </td>
                         </tr>
                       );
@@ -709,6 +741,7 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                 </table>
               </div>
             </div>
+            </>}
           </div>
         </div>
       )}
@@ -722,12 +755,16 @@ function CustomInsiderTooltip({
   label,
   isInteracting,
   isCongress,
+  currency,
+  transactionCurrency,
 }: {
   active?: boolean;
   payload?: any[];
   label?: string;
   isInteracting?: boolean;
   isCongress?: boolean;
+  currency: string | null;
+  transactionCurrency: string | null;
 }) {
   if (!active || !isInteracting || !payload || !payload.length) return null;
 
@@ -740,12 +777,12 @@ function CustomInsiderTooltip({
     <div className="p-3 rounded-xl bg-[#0b0e14] border border-white/10 shadow-2xl font-mono text-xs max-w-xs space-y-2 select-none">
       <div className="flex items-center justify-between border-b border-white/10 pb-1.5 gap-3">
         <span className="text-zinc-400 font-bold">{label}</span>
-        <span className="text-sky-300 font-bold">${data.close?.toFixed(2)}</span>
+        <span className="text-sky-300 font-bold">{formatMoney(data.close, currency)}</span>
       </div>
 
       {!hasTransactions && (
         <span className="text-[10px] text-zinc-500 block">
-          Sin operaciones {isCongress ? "del Congreso" : "directivas"} en este día
+          Sin compras ni ventas recibidas del proveedor en esta sesión
         </span>
       )}
 
@@ -758,10 +795,11 @@ function CustomInsiderTooltip({
             <div key={i} className="text-[10px] text-zinc-200 border-l-2 border-emerald-500 pl-2 py-0.5">
               <span className="font-bold text-white block">{b.insider}</span>
               <span className="text-zinc-400 block">{b.position}</span>
-              <span className="text-emerald-300">
-                {b.shares ? `${b.shares.toLocaleString()} accs · ` : ""}
-                {formatUsd(b.value)}
-              </span>
+               <span className="text-zinc-400 block">{isCongress ? `Operación: ${b.date} · Publicada: ${b.filingDate ?? "N/D"}` : `Fecha del proveedor: ${b.date}`}</span>
+               <span className="text-emerald-300">
+                 {isCongress ? formatDeclaredRange(b) : <>{b.shares ? `${b.shares.toLocaleString()} accs · ` : ""}{formatMoney(b.value, transactionCurrency)}</>}
+               </span>
+               {isCongress && <a href={b.sourceUrl} target="_blank" rel="noopener noreferrer" className="block underline text-sky-300">Declaración oficial ↗</a>}
             </div>
           ))}
         </div>
@@ -776,10 +814,11 @@ function CustomInsiderTooltip({
             <div key={i} className="text-[10px] text-zinc-200 border-l-2 border-rose-500 pl-2 py-0.5">
               <span className="font-bold text-white block">{s.insider}</span>
               <span className="text-zinc-400 block">{s.position}</span>
-              <span className="text-rose-300">
-                {s.shares ? `${s.shares.toLocaleString()} accs · ` : ""}
-                {formatUsd(s.value)}
-              </span>
+               <span className="text-zinc-400 block">{isCongress ? `Operación: ${s.date} · Publicada: ${s.filingDate ?? "N/D"}` : `Fecha del proveedor: ${s.date}`}</span>
+               <span className="text-rose-300">
+                 {isCongress ? formatDeclaredRange(s) : <>{s.shares ? `${s.shares.toLocaleString()} accs · ` : ""}{formatMoney(s.value, transactionCurrency)}</>}
+               </span>
+               {isCongress && <a href={s.sourceUrl} target="_blank" rel="noopener noreferrer" className="block underline text-sky-300">Declaración oficial ↗</a>}
             </div>
           ))}
         </div>

@@ -7,12 +7,10 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 function getDatabaseUrl(): string | undefined {
-  // Si en Dokploy / Docker se inyecta una URL absoluta explícita y existe, usarla
-  if (process.env.DATABASE_URL && process.env.DATABASE_URL.startsWith("file:/") && !process.env.DATABASE_URL.startsWith("file:./")) {
-    const filePath = process.env.DATABASE_URL.replace(/^file:/, "");
-    if (fs.existsSync(filePath)) {
-      return process.env.DATABASE_URL;
-    }
+  // Una URL absoluta explícita nunca debe caer silenciosamente en la base del
+  // repositorio: también permite aislar pruebas en una base temporal nueva.
+  if (process.env.DATABASE_URL && /^file:(?:\/|[A-Za-z]:\/)/.test(process.env.DATABASE_URL)) {
+    return process.env.DATABASE_URL;
   }
 
   // Buscar el archivo real portfolio.db en ubicaciones estándar (root, standalone, parent o Docker)

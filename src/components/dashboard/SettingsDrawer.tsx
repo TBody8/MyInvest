@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { X, Camera, Check, Server, Clock, KeyRound } from "lucide-react";
+import { X, Camera, Check, Server, Clock, KeyRound, Wallet } from "lucide-react";
 
 interface SettingsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   isDemoData: boolean;
   onSnapshotTaken: () => void;
+  onOpenMoneyPlan: () => void;
 }
 
 export default function SettingsDrawer({
@@ -15,6 +16,7 @@ export default function SettingsDrawer({
   onClose,
   isDemoData,
   onSnapshotTaken,
+  onOpenMoneyPlan,
 }: SettingsDrawerProps) {
   const [isTakingSnapshot, setIsTakingSnapshot] = useState(false);
   const [snapshotSuccess, setSnapshotSuccess] = useState(false);
@@ -69,6 +71,11 @@ export default function SettingsDrawer({
 
         {/* Contenido */}
         <div className="space-y-3 text-xs font-mono">
+          <button type="button" onClick={onOpenMoneyPlan}
+            className="flex w-full items-center justify-between rounded-lg border border-sky-400/20 bg-sky-400/5 p-3 text-left text-zinc-100 hover:bg-sky-400/10">
+            <span className="flex items-center gap-2"><Wallet size={16} className="text-sky-400" />Plan de dinero</span>
+            <span className="text-[10px] text-zinc-400">Ver reparto →</span>
+          </button>
           {/* Estado API */}
           <div className="p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.04]">
             <div className="text-[10px] text-zinc-500 uppercase tracking-wider mb-1">

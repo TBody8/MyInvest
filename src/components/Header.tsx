@@ -17,7 +17,7 @@ interface HeaderProps {
   onRefresh: () => void;
   onOpenSettings: () => void;
   onOpenRevolutAdd: () => void;
-  activeTab?: "portfolio" | "map" | "macro" | "fundamentals";
+  activeTab?: "portfolio" | "map" | "macro" | "fundamentals" | "plan";
   onSelectTab?: (tab: "portfolio" | "map" | "macro" | "fundamentals") => void;
 }
 

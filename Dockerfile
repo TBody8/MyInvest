@@ -55,7 +55,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
  && rm -rf /var/lib/apt/lists/* \
- && pip3 install --no-cache-dir --break-system-packages yfinance pandas
+  && pip3 install --no-cache-dir --break-system-packages yfinance pandas "pyarrow>=19,<25" "filelock>=3.16,<4"
 
 # Runtime environment settings
 ENV NODE_ENV=production
@@ -87,6 +87,11 @@ COPY src/lib/valuation_measures.py ./src/lib/valuation_measures.py
 COPY src/lib/marketSymbols.json ./src/lib/marketSymbols.json
 COPY src/lib/get_company_news.py ./src/lib/get_company_news.py
 COPY src/lib/get_industry_comparison.py ./src/lib/get_industry_comparison.py
+COPY src/lib/get_insider_transactions.py ./src/lib/get_insider_transactions.py
+COPY src/lib/insider_data.py ./src/lib/insider_data.py
+COPY src/lib/get_congress_trades.py ./src/lib/get_congress_trades.py
+COPY src/lib/congress_snapshot.py ./src/lib/congress_snapshot.py
+COPY src/lib/congress_data.py ./src/lib/congress_data.py
 
 # Copy CSV statement file needed at runtime
 COPY trading-account-statement_2026-06-10_2026-11-03_en_129c4e.csv ./trading-account-statement_2026-06-10_2026-11-03_en_129c4e.csv

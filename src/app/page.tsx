@@ -19,6 +19,7 @@ import SueloIndicatorBar from "@/components/dashboard/SueloIndicatorBar";
 import PortfolioMapTab from "@/components/map/PortfolioMapTab";
 import FundamentalsView from "@/components/fundamentals/FundamentalsView";
 import RebalanceDrawer from "@/components/dashboard/RebalanceDrawer";
+import MoneyPlanView from "@/components/dashboard/MoneyPlanView";
 import { DashboardData, BrokerFilter, T212Position, Timeframe } from "@/types/trading212";
 import { cleanTicker } from "@/lib/utils";
 import { AlertCircle, RefreshCw } from "lucide-react";
@@ -32,7 +33,7 @@ export default function DashboardPage() {
   const [editingRevolutPosition, setEditingRevolutPosition] = useState<T212Position | null>(null);
   const [isRefreshedRecently, setIsRefreshedRecently] = useState(false);
   const [isForceFetching, setIsForceFetching] = useState(false);
-  const [activeMainTab, setActiveMainTab] = useState<"portfolio" | "map" | "macro" | "fundamentals">("portfolio");
+  const [activeMainTab, setActiveMainTab] = useState<"portfolio" | "map" | "macro" | "fundamentals" | "plan">("portfolio");
   const [selectedAssetForDetails, setSelectedAssetForDetails] = useState<T212Position | null>(null);
   const [selectedFundamentalTicker, setSelectedFundamentalTicker] = useState<string | null>(null);
   const [isRebalanceOpen, setIsRebalanceOpen] = useState(false);
@@ -65,6 +66,7 @@ export default function DashboardPage() {
     queryKey: ["portfolio-dashboard", currentBroker],
     queryFn: () => fetchDashboardData(currentBroker),
     refetchInterval: 60 * 1000,
+    enabled: activeMainTab !== "plan",
   });
 
   const queryClient = useQueryClient();
@@ -127,7 +129,7 @@ export default function DashboardPage() {
       {/* Contenido Principal */}
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-3 pb-10 space-y-3 sm:space-y-4 overflow-x-hidden">
         {/* Skeleton de carga minimalista */}
-        {isLoading && (
+        {activeMainTab === "portfolio" && isLoading && (
           <div className="space-y-4 pt-3">
             <div className="h-20 bg-white/[0.02] rounded-md animate-pulse" />
             <div className="h-64 bg-white/[0.02] rounded-md animate-pulse" />
@@ -137,7 +139,7 @@ export default function DashboardPage() {
         )}
 
         {/* Estado de Error */}
-        {isError && (
+        {activeMainTab !== "plan" && isError && (
           <div className="p-4 rounded-lg bg-rose-950/20 border border-rose-800/40 text-center space-y-2.5 my-4">
             <AlertCircle className="w-5 h-5 text-rose-400 mx-auto" />
             <div className="text-xs font-semibold text-rose-200">
@@ -157,7 +159,7 @@ export default function DashboardPage() {
         )}
 
         {/* Vista Alternativa 1: Macro & Radar */}
-        {data && <UnpricedPositions positions={data.unpricedPositions || []} onResolved={() => {
+        {activeMainTab !== "plan" && data && <UnpricedPositions positions={data.unpricedPositions || []} onResolved={() => {
           queryClient.invalidateQueries({ queryKey: ["portfolio-dashboard"] });
           queryClient.invalidateQueries({ queryKey: ["asset-details"] });
           queryClient.invalidateQueries({ queryKey: ["fundamentals-data"] });
@@ -183,6 +185,7 @@ export default function DashboardPage() {
         )}
 
         {/* Vista Alternativa 3: Fundamentales (Buscador, Historia + Previsión Consenso, Márgenes, Caja, Balance) */}
+        {activeMainTab === "plan" && <MoneyPlanView onBack={() => setActiveMainTab("portfolio")} />}
         {activeMainTab === "fundamentals" && (
           <FundamentalsView initialTicker={selectedFundamentalTicker} />
         )}
@@ -254,6 +257,10 @@ export default function DashboardPage() {
         onClose={() => setIsSettingsOpen(false)}
         isDemoData={data?.isDemoData ?? true}
         onSnapshotTaken={() => refetch()}
+        onOpenMoneyPlan={() => {
+          setIsSettingsOpen(false);
+          setActiveMainTab("plan");
+        }}
       />
 
       {/* Modal para Añadir/Editar Acciones de Revolut */}

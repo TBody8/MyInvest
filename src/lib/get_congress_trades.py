@@ -1,168 +1,81 @@
-import sys
+"""Congress records from a checksummed public snapshot, not a curated sample."""
 import json
-import warnings
-from pathlib import Path
+import sys
 from datetime import datetime, timezone
 import pandas as pd
 import yfinance as yf
+from congress_snapshot import DATASET, load_snapshot, read_table, utc
+from congress_data import normalize_events
+from insider_data import number
 
-warnings.simplefilter('ignore')
+SOURCES = [
+    {"label": "Dataset y metodología", "url": f"https://huggingface.co/datasets/{DATASET}"},
+    {"label": "Restricciones de uso de los datos", "url": f"https://huggingface.co/datasets/{DATASET}/blob/main/LICENSE_DATA.md"},
+]
 
-def get_congress_trades(raw_ticker, period='1y'):
-    ticker = raw_ticker.split('_')[0].strip().upper()
-    mapping_file = Path(__file__).with_name('marketSymbols.json')
-    if mapping_file.exists():
-        try:
-            mapping = json.loads(mapping_file.read_text())
-            symbol = mapping.get(ticker, ticker)
-        except Exception:
-            symbol = ticker
-    else:
-        symbol = ticker
 
-    period_clean = str(period).strip().lower()
-    period_map = {
-        '6m': '6mo',
-        '6mo': '6mo',
-        '1y': '1y',
-        '2y': '2y',
-        'max': 'max'
-    }
-    yf_period = period_map.get(period_clean, '1y')
-
+def get_congress_trades(raw_ticker, period="1y"):
+    ticker = raw_ticker.strip().upper()
+    now = datetime.now(timezone.utc)
+    if period not in ("6m", "1y", "2y"):
+        return {"error": "Período no válido", "ticker": ticker}
+    start = (pd.Timestamp(now.date()) - pd.DateOffset(months={"6m": 6, "1y": 12, "2y": 24}[period])).date().isoformat()
+    end = now.date().isoformat()
     try:
-        t = yf.Ticker(symbol)
-        info = t.info or {}
-        currency = info.get('currency', 'USD')
-
-        hist = t.history(period=yf_period)
-        if hist is None or hist.empty:
-            return {'error': f'Sin datos de cotización para {ticker}', 'ticker': ticker}
-
-        price_series = []
-        date_price_map = {}
-        for idx, row in hist.iterrows():
-            d_str = idx.strftime('%Y-%m-%d')
-            c_val = round(float(row['Close']), 2)
-            price_series.append({
-                'date': d_str,
-                'close': c_val
-            })
-            date_price_map[d_str] = c_val
-
-        # Cargar base de datos del Congreso (STOCK Act)
-        db_file = Path(__file__).with_name('congress_trades_data.json')
-        all_congress_trades = []
-        if db_file.exists():
-            try:
-                all_congress_trades = json.loads(db_file.read_text(encoding='utf-8'))
-            except Exception:
-                all_congress_trades = []
-
-        # Filtrar por ticker
-        matched_trades = [tr for tr in all_congress_trades if tr.get('ticker') == symbol or tr.get('ticker') == ticker]
-
-        transactions = []
-        total_bought_usd = 0.0
-        total_sold_usd = 0.0
-        buy_count = 0
-        sell_count = 0
-
-        # Encontrar la fecha más cercana en la serie de precios si la fecha exacta cayó en fin de semana
-        sorted_dates = [p['date'] for p in price_series]
-        first_date = sorted_dates[0] if sorted_dates else '1970-01-01'
-
-        for tr in matched_trades:
-            raw_d = tr.get('date', '')
-            if not raw_d or raw_d < first_date:
-                continue
-
-            # Buscar fecha de cotización correspondiente o la más próxima posterior
-            target_date = raw_d
-            if target_date not in date_price_map:
-                # Buscar el día hábil más próximo
-                cand = [d for d in sorted_dates if d >= raw_d]
-                target_date = cand[0] if cand else (sorted_dates[-1] if sorted_dates else raw_d)
-
-            tx_type = tr.get('type', 'buy')
-            val = float(tr.get('estimatedValue', 0.0))
-            price = date_price_map.get(target_date, 0.0)
-            shares = int(val / price) if price > 0 else 0
-
-            if tx_type == 'buy':
-                total_bought_usd += val
-                buy_count += 1
-            else:
-                total_sold_usd += val
-                sell_count += 1
-
-            transactions.append({
-                'date': target_date,
-                'insider': f"{tr.get('member')} ({tr.get('party', '')[0]}-{tr.get('state', '')})",
-                'position': f"{tr.get('chamber', 'Congreso')} · {tr.get('amountRange', '')}",
-                'type': tx_type,
-                'shares': shares,
-                'value': val,
-                'price': price,
-                'text': f"{tr.get('description', '')} [Declarado {tr.get('filingDate', '')}]"
-            })
-
-        # Mapear eventos a la línea temporal
-        date_transactions = {}
-        for tx in transactions:
-            d = tx['date']
-            if d not in date_transactions:
-                date_transactions[d] = {'buys': [], 'sells': []}
-            if tx['type'] == 'buy':
-                date_transactions[d]['buys'].append(tx)
-            else:
-                date_transactions[d]['sells'].append(tx)
-
-        timeline = []
-        for p in price_series:
-            d = p['date']
-            tx_info = date_transactions.get(d)
-            buys = tx_info['buys'] if tx_info else []
-            sells = tx_info['sells'] if tx_info else []
-
-            timeline.append({
-                'date': d,
-                'close': p['close'],
-                'buyPrice': p['close'] if buys else None,
-                'sellPrice': p['close'] if sells else None,
-                'hasBuy': len(buys) > 0,
-                'hasSell': len(sells) > 0,
-                'buyCount': len(buys),
-                'sellCount': len(sells),
-                'buyValue': sum(b['value'] for b in buys),
-                'sellValue': sum(s['value'] for s in sells),
-                'buys': buys,
-                'sells': sells
-            })
-
-        # Ordenar transacciones por fecha descendente
-        transactions.sort(key=lambda x: x['date'], reverse=True)
-
+        snapshot = load_snapshot(now=now)
+        events = read_table(snapshot, "political_trade_events")
+        filings = read_table(snapshot, "political_filings")
+        prices, currency, price_error = [], None, False
+        try:
+            provider = yf.Ticker(ticker)
+            currency = (provider.info or {}).get("currency")
+            history = provider.history(start=start, interval="1d", auto_adjust=False)
+            if history is not None:
+                prices = [{"date": idx.strftime("%Y-%m-%d"), "close": round(float(row["Close"]), 4)}
+                          for idx, row in history.iterrows()
+                          if number(row["Close"]) is not None and idx.strftime("%Y-%m-%d") <= end]
+            price_error = not bool(prices)
+        except Exception:
+            price_error = True
+        data = normalize_events(events, filings, ticker, start, end, prices, now)
+        manifest = snapshot["manifest"]
+        age = max(0, (now - min(utc(manifest["generatedAt"]), utc(manifest["lastSourceCheckAt"]))).total_seconds() / 3600)
+        stale = age > 72 or snapshot["refreshFailed"]
+        message = ("Declaraciones de Cámara y Senado extraídas por congressional-disclosures (tercero, OCR/modelos). "
+                   "Cada registro enlaza a su documento oficial; no es una verificación manual de todas las declaraciones. "
+                   "El gráfico y sus contadores incluyen solo acciones/fondos identificados; las opciones y otros activos permanecen en el historial. "
+                   "Los importes son rangos declarados, no tamaños exactos. La ausencia de un ticker en el dataset no prueba ausencia de operaciones.")
+        if stale:
+            message += " ATENCIÓN: copia antigua o actualización fallida; no representa necesariamente las últimas declaraciones."
+        if price_error:
+            message += " Cotización no disponible: se conserva el historial de declaraciones."
         return {
-            'ticker': ticker,
-            'currency': currency,
-            'sourceName': 'Congreso de EE.UU. (STOCK Act)',
-            'summary': {
-                'totalBoughtUsd': round(total_bought_usd, 2),
-                'totalSoldUsd': round(total_sold_usd, 2),
-                'buyCount': buy_count,
-                'sellCount': sell_count,
-                'netFlowUsd': round(total_bought_usd - total_sold_usd, 2)
-            },
-            'timeline': timeline,
-            'transactions': transactions[:60],
-            'retrievedAt': datetime.now(timezone.utc).isoformat()
+            **data, "ticker": ticker, "currency": currency, "transactionCurrency": "USD",
+            "sourceName": "Congreso: congressional-disclosures / Hugging Face",
+            "coverage": {
+                "status": "partial", "provider": "congressional-disclosures (Austin Starks/NexusTrade)",
+                "verifiedFilings": False, "sourceDocumentsLinked": True,
+                "message": message, "sources": SOURCES, "snapshotGeneratedAt": manifest["generatedAt"],
+                "sourceCheckedAt": manifest["lastSourceCheckAt"], "snapshotRevision": snapshot["revision"],
+                "stale": stale, "refreshFailed": snapshot["refreshFailed"], "priceUnavailable": price_error,
+                "failedFilings": manifest["totals"]["failedFilings"],
+                "latestHouseFiling": manifest["freshness"]["byChamber"]["house"]["filingDate"],
+                "latestSenateFiling": manifest["freshness"]["byChamber"]["senate"]["filingDate"],
+                "requestedStart": start, "requestedEnd": end,
+                "returnedRows": len(data["transactions"]),
+            }, "retrievedAt": now.isoformat(),
         }
-    except Exception as e:
-        return {'error': str(e), 'ticker': ticker}
+    except Exception:
+        return {
+            "ticker": ticker, "currency": None, "transactionCurrency": None,
+            "coverage": {"status": "unavailable", "provider": "congressional-disclosures",
+                         "verifiedFilings": False, "sources": SOURCES,
+                         "message": "No se ha podido cargar o validar el snapshot del Congreso. "
+                                    "No equivale a cero operaciones; reintenta la consulta."},
+            "summary": None, "timeline": [], "transactions": [], "retrievedAt": now.isoformat(),
+        }
 
-if __name__ == '__main__':
-    t_arg = sys.argv[1] if len(sys.argv) > 1 else 'NVDA'
-    period_arg = sys.argv[2] if len(sys.argv) > 2 else '1y'
-    res = get_congress_trades(t_arg, period_arg)
-    print(json.dumps(res, ensure_ascii=False))
+
+if __name__ == "__main__":
+    print(json.dumps(get_congress_trades(sys.argv[1] if len(sys.argv) > 1 else "",
+                                        sys.argv[2] if len(sys.argv) > 2 else "1y"), ensure_ascii=False, allow_nan=False))
