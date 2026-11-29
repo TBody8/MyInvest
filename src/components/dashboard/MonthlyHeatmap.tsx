@@ -5,9 +5,10 @@ import { formatPct, formatEur } from "@/lib/utils";
 
 interface MonthlyHeatmapProps {
   heatmapData?: HeatmapMonth[];
+  estimated?: boolean;
 }
 
-export default function MonthlyHeatmap({ heatmapData = [] }: MonthlyHeatmapProps) {
+export default function MonthlyHeatmap({ heatmapData = [], estimated = false }: MonthlyHeatmapProps) {
   const safeHeatmap = Array.isArray(heatmapData) ? heatmapData : [];
   const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
   const years = Array.from(new Set(safeHeatmap.map((d) => d.year))).sort((a, b) => b - a);
@@ -27,8 +28,18 @@ export default function MonthlyHeatmap({ heatmapData = [] }: MonthlyHeatmapProps
 
   return (
     <section className="border-t border-white/[0.06] pt-4 pb-2">
-      <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 mb-2">
-        Rendimiento Mensual
+      <div className="flex items-center justify-between gap-2 mb-2">
+        <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+          Rendimiento Mensual
+        </div>
+        {estimated && safeHeatmap.length > 0 && (
+          <span
+            title="Estimado a partir de la curva reconstruida mientras se acumulan cierres mensuales reales."
+            className="text-[10px] font-sans px-1.5 py-0.5 rounded bg-white/[0.04] border border-white/[0.07] text-zinc-400"
+          >
+            Est. (curva)
+          </span>
+        )}
       </div>
 
       {safeHeatmap.length === 0 ? <p className="text-xs text-zinc-400">N/D · Faltan valoraciones y movimientos para calcular rendimientos mensuales.</p> : <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0">

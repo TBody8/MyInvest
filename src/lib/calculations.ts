@@ -101,17 +101,25 @@ export function computePortfolioMetrics(
   };
 }
 
-let sp500Cache: { returnPct: number; timestamp: number } | null = null;
-const SP500_TTL = 5 * 60 * 1000;
+const sp500Cache = new Map<string, { returnPct: number; timestamp: number }>();
+const SP500_TTL = 15 * 60 * 1000;
 
-export async function fetchSp500PeriodReturn(startDate?: Date | string): Promise<number | null> {
+export async function fetchSp500PeriodReturn(startDate?: Date | string | number): Promise<number | null> {
   const now = Date.now();
-  if (sp500Cache && now - sp500Cache.timestamp < SP500_TTL) {
-    return sp500Cache.returnPct;
+  const startMs = startDate != null ? new Date(startDate).getTime() : now - 30 * 86400 * 1000;
+  if (!Number.isFinite(startMs) || startMs >= now - 3600_000) return null;
+
+  const cacheKey = new Date(startMs).toISOString().slice(0, 10);
+  const cached = sp500Cache.get(cacheKey);
+  if (cached && now - cached.timestamp < SP500_TTL) {
+    return cached.returnPct;
   }
 
   try {
-    const url = "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?interval=1d&range=6mo";
+    // 5-day buffer before startDate to always capture the nearest trading close on weekends/holidays
+    const period1 = Math.floor((startMs - 5 * 86400 * 1000) / 1000);
+    const period2 = Math.floor(now / 1000);
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC?interval=1d&period1=${period1}&period2=${period2}`;
     const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
       next: { revalidate: 300 },
@@ -122,33 +130,105 @@ export async function fetchSp500PeriodReturn(startDate?: Date | string): Promise
     const timestamps = (result?.timestamp || []) as number[];
     const closes = (result?.indicators?.quote?.[0]?.close || []) as (number | null)[];
 
-    const validCloses = closes.filter((c): c is number => c != null && c > 0);
-    if (validCloses.length < 2) return null;
-
-    const lastClose = validCloses[validCloses.length - 1];
-    let startClose = validCloses[0];
-
-    if (startDate) {
-      const startTimeSec = new Date(startDate).getTime() / 1000;
-      const idx = timestamps.findIndex((t) => t >= startTimeSec);
-      if (idx >= 0 && closes[idx] != null && closes[idx]! > 0) {
-        startClose = closes[idx]!;
-      }
-    } else {
-      // Por defecto comparar respecto a 1 mes atrás (horizonte medio activo)
-      const oneMonthAgoSec = (now - 30 * 86400 * 1000) / 1000;
-      const idx = timestamps.findIndex((t) => t >= oneMonthAgoSec);
-      if (idx >= 0 && closes[idx] != null && closes[idx]! > 0) {
-        startClose = closes[idx]!;
+    const pairs: Array<{ ts: number; close: number }> = [];
+    for (let i = 0; i < timestamps.length; i++) {
+      const c = closes[i];
+      if (typeof c === "number" && Number.isFinite(c) && c > 0) {
+        pairs.push({ ts: timestamps[i] * 1000, close: c });
       }
     }
+    if (pairs.length < 2) return null;
 
-    const returnPct = Number((((lastClose - startClose) / startClose) * 100).toFixed(2));
-    sp500Cache = { returnPct, timestamp: now };
+    // Pick first trading close on or after startMs; if startMs is after last bar, fall back to prior close
+    let startPair = pairs.find((p) => p.ts >= startMs);
+    if (!startPair) {
+      startPair = pairs[pairs.length - 2];
+    }
+    const lastPair = pairs[pairs.length - 1];
+    if (!startPair || startPair.close <= 0) return null;
+
+    const returnPct = Number((((lastPair.close - startPair.close) / startPair.close) * 100).toFixed(2));
+    sp500Cache.set(cacheKey, { returnPct, timestamp: now });
     return returnPct;
   } catch {
     return null;
   }
+}
+
+/**
+ * Calcula la matriz de rendimiento mensual ajustada a flujos de caja (TWR mensual)
+ * a partir de una serie cronológica de ChartPoints (observada o estimada).
+ */
+export function computeMonthlyHeatmapFromPoints(points: ChartPoint[]): HeatmapMonth[] {
+  const monthNames = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+  const active = points
+    .filter((p): p is ChartPoint & { timestamp: number } =>
+      typeof p.timestamp === "number" && Number.isFinite(p.timestamp) && p.totalInvested > 0 && p.totalValue > 0
+    )
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  if (active.length < 2) return [];
+
+  // Group points by YYYY-MM preserving chronological order
+  const buckets = new Map<string, { year: number; month: number; pts: Array<ChartPoint & { timestamp: number }> }>();
+  for (const pt of active) {
+    const d = new Date(pt.timestamp);
+    const year = d.getFullYear();
+    const month = d.getMonth();
+    const key = `${year}-${month}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { year, month, pts: [] };
+      buckets.set(key, bucket);
+    }
+    bucket.pts.push(pt);
+  }
+
+  const ordered = Array.from(buckets.values()).sort((a, b) => a.year - b.year || a.month - b.month);
+  const result: HeatmapMonth[] = [];
+  let prevMonthEnd: (ChartPoint & { timestamp: number }) | null = null;
+
+  for (const { year, month, pts } of ordered) {
+    const series: Array<ChartPoint & { timestamp: number }> = prevMonthEnd ? [prevMonthEnd, ...pts] : pts;
+    const first = series[0];
+    const last = series[series.length - 1];
+
+    // Flow-adjusted profit in EUR for the month (deposits cancel out in realProfit = totalValue - totalInvested)
+    const profitEuro = prevMonthEnd
+      ? Number((last.realProfit - prevMonthEnd.realProfit).toFixed(2))
+      : Number(last.realProfit.toFixed(2));
+
+    // Flow-adjusted monthly TWR across sub-intervals
+    let compound = 1.0;
+    if (series.length >= 2) {
+      for (let i = 1; i < series.length; i++) {
+        const prev = series[i - 1];
+        const curr = series[i];
+        const cashFlow = curr.totalInvested - prev.totalInvested;
+        const startVal = prev.totalValue;
+        const endBeforeFlow = curr.totalValue - cashFlow;
+        if (startVal > 0) {
+          const r = (endBeforeFlow - startVal) / startVal;
+          const clamped = Math.max(-0.95, Math.min(3.0, r));
+          compound *= (1 + clamped);
+        }
+      }
+    } else if (first.totalInvested > 0) {
+      compound = 1 + profitEuro / first.totalInvested;
+    }
+
+    const returnPct = Number(((compound - 1) * 100).toFixed(1));
+    result.push({
+      year,
+      month,
+      monthName: monthNames[month],
+      returnPct,
+      profitEuro,
+    });
+    prevMonthEnd = last;
+  }
+
+  return result;
 }
 
 /**

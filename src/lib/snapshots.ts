@@ -1,6 +1,7 @@
 import prisma from "@/lib/db";
 import { getAccountSummary, getPositions, getCashTransactions } from "@/lib/trading212";
 import { calculateRealProfit } from "@/lib/calculations";
+import { recordObservation } from "@/lib/observedHistory";
 import type { Timeframe, ChartPoint } from "@/types/trading212";
 
 /** Capture a fresh live account state. Never persist demo or stale fallback data. */
@@ -59,6 +60,12 @@ export async function captureSnapshot(): Promise<{ success: boolean; snapshotId?
       }
       return account;
     });
+    await recordObservation("t212", {
+      timestamp: now.getTime(),
+      totalValue: Number(totalValue.toFixed(2)),
+      totalInvested: Number(netInvested.toFixed(2)),
+      realProfit: Number(realProfit.toFixed(2)),
+    }).catch(() => {});
     return { success: true, snapshotId: snapshot.id };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

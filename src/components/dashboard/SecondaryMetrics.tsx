@@ -10,6 +10,8 @@ interface SecondaryMetricsProps {
 export default function SecondaryMetrics({ metrics }: SecondaryMetricsProps) {
   const twr = metrics?.twr;
   const sp500 = metrics?.sp500Comparison;
+  const isEstimated = !!metrics?.metricsEstimated;
+  const sp500Return = metrics?.sp500ReturnPct;
   const concentration = metrics?.maxConcentration ?? {
     ticker: "N/A",
     weightPct: 0,
@@ -37,9 +39,21 @@ export default function SecondaryMetrics({ metrics }: SecondaryMetricsProps) {
     <section className="border-t border-white/[0.06] pt-3 pb-2">
       <div className="grid grid-cols-4 divide-x divide-white/[0.06] text-center">
         {/* 1. TWR (Rigor FinanceToolkit) */}
-        <div className="px-1 sm:px-3">
-          <div className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-            TWR
+        <div
+          className="px-1 sm:px-3"
+          title={
+            isEstimated
+              ? "TWR estimado sobre la curva reconstruida mientras se acumulan valoraciones diarias reales."
+              : "Time-Weighted Return calculado sobre valoraciones reales observadas."
+          }
+        >
+          <div className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-400 flex items-center justify-center gap-1">
+            <span>TWR</span>
+            {isEstimated && twr != null && (
+              <span className="text-[9px] font-sans normal-case tracking-normal px-1 rounded bg-white/[0.06] text-zinc-400">
+                Est.
+              </span>
+            )}
           </div>
           <div
             className={`text-xs sm:text-base font-bold font-mono tabular-nums mt-0.5 ${
@@ -49,14 +63,26 @@ export default function SecondaryMetrics({ metrics }: SecondaryMetricsProps) {
             {twr == null ? "N/D" : formatPct(twr)}
           </div>
           <div className="text-[9px] sm:text-[10px] text-zinc-500 mt-0.5 hidden sm:block">
-            Rendimiento puro
+            {isEstimated && twr != null ? "Estimado (curva)" : "Rendimiento puro"}
           </div>
         </div>
 
         {/* 2. vs S&P 500 */}
-        <div className="px-1 sm:px-3">
-          <div className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-400">
-            vs S&P 500
+        <div
+          className="px-1 sm:px-3"
+          title={
+            sp500Return != null
+              ? `Diferencia de tu TWR frente al S&P 500 (${formatPct(sp500Return)}) en el mismo período${isEstimated ? " (estimado)" : ""}.`
+              : "Comparativa frente al S&P 500 en el mismo período."
+          }
+        >
+          <div className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-400 flex items-center justify-center gap-1">
+            <span>vs S&P 500</span>
+            {isEstimated && sp500 != null && (
+              <span className="text-[9px] font-sans normal-case tracking-normal px-1 rounded bg-white/[0.06] text-zinc-400">
+                Est.
+              </span>
+            )}
           </div>
           <div
             className={`text-xs sm:text-base font-bold font-mono tabular-nums mt-0.5 ${

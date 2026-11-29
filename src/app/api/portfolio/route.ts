@@ -9,11 +9,25 @@ import {
 import {
   calculateRealProfit,
   computePortfolioMetrics,
+  fetchSp500PeriodReturn,
+  computeMonthlyHeatmapFromPoints,
 } from "@/lib/calculations";
 import { buildRealPortfolioHistory, clearCandleCache } from "@/lib/marketHistory";
 import { getRevolutPositions, getRevolutChartPoints, getRevolutTrades } from "@/lib/revolut";
 import { clearQuoteCache, getLiveEurUsdRate } from "@/lib/quotes";
-import { calculatePortfolioDiversification, getUpcomingEarnings } from "@/lib/analytics";
+import {
+  calculatePortfolioDiversification,
+  calculatePreciseTWR,
+  calculateMaxDrawdown,
+  getUpcomingEarnings,
+} from "@/lib/analytics";
+import {
+  recordObservation,
+  getObservations,
+  observedChart,
+  countDistinctObservationDays,
+  countDistinctObservationMonths,
+} from "@/lib/observedHistory";
 import { DashboardData, Timeframe, ChartPoint, ChartEvent, BrokerFilter, T212Position, T212Transaction, PortfolioMetrics } from "@/types/trading212";
 import type { DatedRevolutTrade } from "@/lib/revolutAccounting";
 import { buildTradeActivity } from "@/lib/tradeActivity";
@@ -299,10 +313,55 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       finalChartData[tf] = [...previous, currentPoint];
     }
 
-    // Reconstructed market curves and current positions are not a verified
-    // sequence of pre/post-flow portfolio valuations. Do not derive TWR,
-    // drawdown, monthly returns or a like-for-like benchmark from them.
     const allChartPoints = finalChartData["ALL"] || [];
+
+    // Persist verified real-time observation when data is live & complete
+    const canRecordObservation =
+      !(broker !== "revolut" && isDemoData) &&
+      finalTotalValue > 0 &&
+      finalTotalInvested > 0 &&
+      unpricedPositions.length === 0;
+
+    const observedPoints = canRecordObservation
+      ? await recordObservation(broker, {
+          timestamp: observedAt.getTime(),
+          totalValue: Number(finalTotalValue.toFixed(2)),
+          totalInvested: Number(finalTotalInvested.toFixed(2)),
+          realProfit: Number(finalRealProfit.toFixed(2)),
+        }).catch(() => [])
+      : await getObservations(broker).catch(() => []);
+
+    const hasObservedTwrSeries = countDistinctObservationDays(observedPoints) >= 2;
+    const hasObservedMonthlySeries = countDistinctObservationMonths(observedPoints) >= 2;
+
+    const observedAllPoints = hasObservedTwrSeries
+      ? observedChart(observedPoints, "ALL", observedAt.getTime())
+      : [];
+
+    // Hybrid transparent strategy (Option A):
+    // Prefer verified observed series when >= 2 distinct days exist; otherwise compute
+    // from the reconstructed ALL curve and mark metricsEstimated = true.
+    const metricsSeries = hasObservedTwrSeries ? observedAllPoints : allChartPoints;
+    const metricsEstimated = !hasObservedTwrSeries;
+    const activeMetricsSeries = metricsSeries.filter(
+      (p) => p.totalInvested > 0 && p.totalValue > 0 && typeof p.timestamp === "number"
+    );
+
+    const hasPortfolioActivity = finalTotalValue > 0 && finalTotalInvested > 0 && activeMetricsSeries.length >= 2;
+    const twr = hasPortfolioActivity
+      ? calculatePreciseTWR(activeMetricsSeries, finalTotalValue, finalTotalInvested)
+      : null;
+    const maxDrawdown = hasPortfolioActivity
+      ? calculateMaxDrawdown(activeMetricsSeries)
+      : null;
+
+    const sp500StartTimestamp = hasPortfolioActivity ? activeMetricsSeries[0].timestamp : undefined;
+    const sp500ReturnPct = hasPortfolioActivity && sp500StartTimestamp != null
+      ? await fetchSp500PeriodReturn(sp500StartTimestamp)
+      : null;
+    const sp500Comparison = twr != null && sp500ReturnPct != null
+      ? Number((twr - sp500ReturnPct).toFixed(2))
+      : null;
 
     // Calcular Diversificación estructural HHI
     const diversification = calculatePortfolioDiversification(finalPositions);
@@ -311,14 +370,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       finalPositions,
       finalTotalValue,
       allChartPoints,
-      null
+      sp500ReturnPct
     );
 
     const metrics: PortfolioMetrics = {
       ...baseMetrics,
-      twr: null,
-      sp500Comparison: null,
-      maxDrawdown: null,
+      twr,
+      sp500Comparison,
+      sp500ReturnPct,
+      metricsEstimated: twr != null ? metricsEstimated : undefined,
+      maxDrawdown,
       diversification,
     };
 
@@ -334,7 +395,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       })
     );
 
-    const heatmap: DashboardData["heatmap"] = [];
+    const heatmapSeries = hasObservedMonthlySeries
+      ? observedChart(observedPoints, "ALL", observedAt.getTime())
+      : allChartPoints;
+    const heatmap: DashboardData["heatmap"] = computeMonthlyHeatmapFromPoints(heatmapSeries);
+    const heatmapEstimated = heatmap.length > 0 ? !hasObservedMonthlySeries : undefined;
 
     const liveFxRate = await getLiveEurUsdRate().catch(() => undefined);
 
@@ -342,7 +407,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       unpricedPositions,
       chartEventsNotice,
       dataNotice: [
-        "Histórico de cartera no verificado: TWR, drawdown, rendimiento mensual y comparativa con el índice no disponibles.",
+        ...(metricsEstimated || heatmapEstimated
+          ? ["Métricas históricas (TWR, vs S&P 500 y rendimiento mensual) estimadas sobre la curva reconstruida mientras se acumulan valoraciones diarias reales."]
+          : []),
         ...(broker !== "t212" ? ["Revolut: el resultado mostrado solo incluye posiciones abiertas; no incorpora el beneficio o pérdida de ventas cerradas."] : []),
         ...(finalDailyChange.amount != null && finalPositions.length ? ["La variación diaria es una estimación basada en cotizaciones; puede no recoger divisa ni flujos de efectivo."] : []),
         ...(unpricedPositions.length ? ["Valoración parcial: los activos sin cotización no están incluidos en los importes ni en las métricas."] : []),
@@ -359,6 +426,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       positions: enrichedPositions,
       chartData: finalChartData,
       heatmap,
+      heatmapEstimated,
       transactions: transactions.slice(0, 20),
       tradeActivity: buildTradeActivity(orderEvents, revolutTrades),
       tradeActivityNotice,

@@ -23,6 +23,38 @@ export async function recordObservation(broker: string, current: Observation): P
   });
 }
 
+export async function getObservations(broker: string): Promise<Observation[]> {
+  const key = `verified-observations-v1:${broker}`;
+  const row = await prisma.appSetting.findUnique({ where: { key } });
+  if (!row) return [];
+  try {
+    const parsed = JSON.parse(row.value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function countDistinctObservationDays(points: Observation[]): number {
+  const days = new Set<string>();
+  for (const p of points) {
+    if (p.totalInvested > 0 && p.totalValue > 0) {
+      days.add(new Date(p.timestamp).toISOString().slice(0, 10));
+    }
+  }
+  return days.size;
+}
+
+export function countDistinctObservationMonths(points: Observation[]): number {
+  const months = new Set<string>();
+  for (const p of points) {
+    if (p.totalInvested > 0 && p.totalValue > 0) {
+      months.add(new Date(p.timestamp).toISOString().slice(0, 7));
+    }
+  }
+  return months.size;
+}
+
 export function observedChart(points: Observation[], timeframe: Timeframe, now = Date.now()): ChartPoint[] {
   const days = { D: 1, W: 7, M: 30, "6M": 0, Y: 365, ALL: Infinity }[timeframe];
   const cutoff = timeframe === "6M" ? sixMonthsAgo(new Date(now)).getTime() : now - days * 86400_000;

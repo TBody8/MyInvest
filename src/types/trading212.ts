@@ -90,6 +90,8 @@ export interface ChartEvent {
 export interface PortfolioMetrics {
   twr: number | null;
   sp500Comparison: number | null;
+  sp500ReturnPct?: number | null;
+  metricsEstimated?: boolean;
   maxDrawdown?: number | null;
   diversification?: {
     score: number;
@@ -130,6 +132,7 @@ export interface DashboardData {
   positions: T212Position[];
   chartData: Record<Timeframe, ChartPoint[]>;
   heatmap: HeatmapMonth[];
+  heatmapEstimated?: boolean;
   transactions: T212Transaction[];
   tradeActivity?: ChartEvent[];
   tradeActivityNotice?: string;

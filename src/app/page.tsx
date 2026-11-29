@@ -242,7 +242,7 @@ export default function DashboardPage() {
             />
 
             {/* 6. Heatmap de Rendimiento Mensual */}
-            <MonthlyHeatmap heatmapData={data.heatmap ?? []} />
+            <MonthlyHeatmap heatmapData={data.heatmap ?? []} estimated={data.heatmapEstimated} />
 
             <TradeActivity events={data.tradeActivity} notice={data.tradeActivityNotice} />
 
