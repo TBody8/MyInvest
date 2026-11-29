@@ -20,6 +20,9 @@ import IndustryComparison from "./IndustryComparison";
 import BusinessOverview from "./BusinessOverview";
 import MarketRiskCard from "./MarketRiskCard";
 import InvestmentThesis from "./InvestmentThesis";
+import TechnicalEntryCard from "./TechnicalEntryCard";
+import ShareholderReturnCard from "./ShareholderReturnCard";
+import EtfFundamentalsView from "./EtfFundamentalsView";
 import FundamentalAnalyst, {
   type FundamentalAnalystHandle,
 } from "./FundamentalAnalyst";
@@ -114,10 +117,17 @@ export default function FundamentalsView({
     }
   }, [initialTicker]);
 
-  // Acciones de la cartera (excluyendo ETFs), ordenadas por peso, máx. 8
-  const portfolioStocks = useMemo(() => {
-    const seen = new Set<string>();
+  // Acciones y ETFs de la cartera por separado, ordenados por peso, máx. 8 cada grupo
+  const { portfolioStocks, portfolioEtfs } = useMemo(() => {
+    const seenStocks = new Set<string>();
+    const seenEtfs = new Set<string>();
     const stocks: Array<{
+      symbol: string;
+      name: string;
+      weightPct?: number;
+      sortValue: number;
+    }> = [];
+    const etfs: Array<{
       symbol: string;
       name: string;
       weightPct?: number;
@@ -125,19 +135,32 @@ export default function FundamentalsView({
     }> = [];
 
     for (const pos of portfolioPositions) {
-      if (!pos.ticker || isETF(pos)) continue;
+      if (!pos.ticker) continue;
       const symbol = cleanTicker(pos.ticker).toUpperCase();
-      if (!symbol || seen.has(symbol)) continue;
-      seen.add(symbol);
-      stocks.push({
+      if (!symbol) continue;
+      const item = {
         symbol,
         name: pos.name || symbol,
         weightPct: pos.weightPct,
         sortValue: pos.weightPct ?? pos.currentValue ?? 0,
-      });
+      };
+      if (isETF(pos)) {
+        if (!seenEtfs.has(symbol)) {
+          seenEtfs.add(symbol);
+          etfs.push(item);
+        }
+      } else {
+        if (!seenStocks.has(symbol)) {
+          seenStocks.add(symbol);
+          stocks.push(item);
+        }
+      }
     }
 
-    return stocks.sort((a, b) => b.sortValue - a.sortValue).slice(0, 8);
+    return {
+      portfolioStocks: stocks.sort((a, b) => b.sortValue - a.sortValue).slice(0, 8),
+      portfolioEtfs: etfs.sort((a, b) => b.sortValue - a.sortValue).slice(0, 8),
+    };
   }, [portfolioPositions]);
 
   // Posición coincidente en cartera para mostrar el badge en CompanyHeader
@@ -223,6 +246,12 @@ export default function FundamentalsView({
   }, [data?.profile]);
 
   const activeProfile = stableProfile || data?.profile || null;
+  const isEtfView =
+    activeProfile?.quoteType === "ETF" ||
+    (!!data &&
+      data.history.length === 0 &&
+      (activeProfile?.sector === "ETF / Fondo" ||
+        (!!matchedPortfolioPosition && isETF(matchedPortfolioPosition))));
 
   // Objeto de posición sintético para alimentar el visor de velas japonesas de cualquier activo buscado
   const syntheticPosition: T212Position | null = useMemo(() => {
@@ -294,9 +323,9 @@ export default function FundamentalsView({
                 Análisis fundamental
               </h1>
               <p className="text-xs sm:text-[13px] text-zinc-400 font-sans leading-relaxed">
-                Consulta estados financieros, márgenes, generación de caja y
-                múltiplos de valoración de empresas cotizadas. Los ETF no
-                disponen de cuentas empresariales comparables.
+                Consulta estados financieros, márgenes, retorno al accionista,
+                valoración y contexto técnico de empresas cotizadas, o abre la
+                ficha de tus ETFs de El Suelo.
               </p>
             </div>
           </div>
@@ -304,7 +333,7 @@ export default function FundamentalsView({
           {portfolioStocks.length > 0 && (
             <div className="space-y-2.5 pt-4 border-t border-white/[0.06]">
               <h2 className="text-xs font-sans font-medium text-zinc-300">
-                En tu cartera
+                En tu cartera · Acciones
               </h2>
               <div className="flex flex-wrap gap-2">
                 {portfolioStocks.map((stock) => (
@@ -321,6 +350,33 @@ export default function FundamentalsView({
                       {stock.weightPct != null
                         ? formatPercentEs(stock.weightPct, 1)
                         : stock.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {portfolioEtfs.length > 0 && (
+            <div className="space-y-2.5 pt-4 border-t border-white/[0.06]">
+              <h2 className="text-xs font-sans font-medium text-zinc-300">
+                En tu cartera · ETFs (El Suelo)
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {portfolioEtfs.map((etf) => (
+                  <button
+                    key={etf.symbol}
+                    type="button"
+                    onClick={() => selectCompany(etf.symbol)}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-sky-500/[0.05] hover:bg-sky-500/[0.12] border border-sky-400/20 hover:border-sky-400/40 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+                  >
+                    <span className="font-mono font-semibold text-sky-200 tabular-nums">
+                      {etf.symbol}
+                    </span>
+                    <span className="text-[11px] text-zinc-400 font-mono tabular-nums truncate max-w-[120px]">
+                      {etf.weightPct != null
+                        ? formatPercentEs(etf.weightPct, 1)
+                        : etf.name}
                     </span>
                   </button>
                 ))}
@@ -360,6 +416,7 @@ export default function FundamentalsView({
               periodType={periodType}
               onChangePeriod={setPeriodType}
               activeTab={activeTab}
+              isEtf={isEtfView}
               portfolioPosition={matchedPortfolioPosition}
               onOpenTechnicalChart={() => setIsTechnicalDrawerOpen(true)}
               onOpenAnalyst={() => analystRef.current?.open()}
@@ -368,12 +425,14 @@ export default function FundamentalsView({
             />
           )}
 
-          <SubmenuTabs activeTab={activeTab} onChangeTab={setActiveTab} />
+          {!isEtfView && (
+            <SubmenuTabs activeTab={activeTab} onChangeTab={setActiveTab} />
+          )}
         </div>
       )}
 
-      {/* Pestaña Mi tesis (mantiene estado montado mientras no cambie de empresa) */}
-      {selectedTicker && (
+      {/* Pestaña Mi tesis (solo en acciones; en ETFs se renderiza dentro de EtfFundamentalsView) */}
+      {selectedTicker && !isEtfView && (
         <div hidden={activeTab !== "thesis"}>
           <InvestmentThesis
             key={selectedTicker}
@@ -382,6 +441,16 @@ export default function FundamentalsView({
             onOpenAnalyst={() => analystRef.current?.open()}
           />
         </div>
+      )}
+
+      {/* Vista dedicada para ETFs */}
+      {selectedTicker && !isLoading && !isError && activeProfile && isEtfView && (
+        <EtfFundamentalsView
+          ticker={selectedTicker}
+          profile={activeProfile}
+          onOpenTechnicalChart={() => setIsTechnicalDrawerOpen(true)}
+          onThesisDirtyChange={setThesisDirty}
+        />
       )}
 
       {/* 5. Estado de error */}
@@ -421,12 +490,13 @@ export default function FundamentalsView({
         </div>
       )}
 
-      {/* 7. Contenido principal cuando los datos están listos */}
+      {/* 7. Contenido principal cuando los datos están listos (solo empresas) */}
       {selectedTicker &&
         !isLoading &&
         !isError &&
         data &&
         activeProfile &&
+        !isEtfView &&
         financialTab && (
           <div className="space-y-4">
             {data.retrievedAt && (
@@ -523,6 +593,12 @@ export default function FundamentalsView({
                   marketCap={activeProfile.marketCap}
                   enterpriseValue={activeProfile.enterpriseValue}
                 />
+                <ShareholderReturnCard
+                  history={data.history}
+                  currency={activeProfile.financialCurrency || "N/D"}
+                  dividendYield={valuation.data?.valuation?.dividendYield ?? data.valuation?.dividendYield}
+                  marketCap={activeProfile.marketCap}
+                />
                 <BalanceDebtCard
                   history={data.history}
                   medians={data.medians}
@@ -565,6 +641,11 @@ export default function FundamentalsView({
                       currentPrice={activeProfile.currentPrice}
                       currency={activeProfile.currency}
                     />
+                    <TechnicalEntryCard
+                      ticker={selectedTicker}
+                      currency={activeProfile.currency}
+                      onOpenTechnicalChart={() => setIsTechnicalDrawerOpen(true)}
+                    />
                   </>
                 )}
               </div>
@@ -572,8 +653,8 @@ export default function FundamentalsView({
           </div>
         )}
 
-      {/* Analista IA */}
-      {selectedTicker && (
+      {/* Analista IA (solo para acciones con cuentas empresariales) */}
+      {selectedTicker && !isEtfView && (
         <FundamentalAnalyst
           key={`${selectedTicker}:${periodType}`}
           ref={analystRef}

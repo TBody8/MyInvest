@@ -1,12 +1,17 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { X, Target, Calendar, Minimize2 } from "lucide-react";
+import { X, Target, Calendar, Minimize2, SlidersHorizontal, RotateCcw, Check } from "lucide-react";
 import { T212Position } from "@/types/trading212";
 import { formatEur, formatPct, formatUsd, cleanTicker } from "@/lib/utils";
 import MotionPanel from "@/components/ui/MotionPanel";
-import InteractiveTradingViewChart, { CandleData } from "./InteractiveTradingViewChart";
+import InteractiveTradingViewChart, {
+  CandleData,
+  ChartIndicatorConfig,
+  DEFAULT_CHART_INDICATORS,
+  MA_META,
+} from "./InteractiveTradingViewChart";
 
 interface AssetDetailDrawerProps {
   position: T212Position | null;
@@ -14,24 +19,78 @@ interface AssetDetailDrawerProps {
   marketOnly?: boolean;
 }
 
-type TimeframeOption = "1D" | "1S" | "1M" | "1A" | "TODO";
+type TimeframeOption = "15M" | "1H" | "DAY" | "WEEK";
 type ChartMode = "line" | "candles";
 
-const TIMEFRAMES: TimeframeOption[] = ["1D", "1S", "1M", "1A", "TODO"];
+const TIMEFRAMES: { id: TimeframeOption; label: string }[] = [
+  { id: "15M", label: "15m" },
+  { id: "1H", label: "1h" },
+  { id: "DAY", label: "1D" },
+  { id: "WEEK", label: "1S" },
+];
+
+const INDICATORS_STORAGE_KEY = "tv-chart-indicators-v1";
+
+function loadSavedIndicators(): ChartIndicatorConfig {
+  if (typeof window === "undefined") return DEFAULT_CHART_INDICATORS;
+  try {
+    const raw = window.localStorage.getItem(INDICATORS_STORAGE_KEY);
+    if (!raw) return DEFAULT_CHART_INDICATORS;
+    const parsed = JSON.parse(raw);
+    return {
+      volume: typeof parsed.volume === "boolean" ? parsed.volume : DEFAULT_CHART_INDICATORS.volume,
+      sma50: typeof parsed.sma50 === "boolean" ? parsed.sma50 : DEFAULT_CHART_INDICATORS.sma50,
+      sma200: typeof parsed.sma200 === "boolean" ? parsed.sma200 : DEFAULT_CHART_INDICATORS.sma200,
+      ema150: typeof parsed.ema150 === "boolean" ? parsed.ema150 : DEFAULT_CHART_INDICATORS.ema150,
+      ema200: typeof parsed.ema200 === "boolean" ? parsed.ema200 : DEFAULT_CHART_INDICATORS.ema200,
+    };
+  } catch {
+    return DEFAULT_CHART_INDICATORS;
+  }
+}
 
 export default function AssetDetailDrawer({ position, onClose, marketOnly = false }: AssetDetailDrawerProps) {
-  const [timeframe, setTimeframe] = useState<TimeframeOption>("1M");
+  const [timeframe, setTimeframe] = useState<TimeframeOption>("DAY");
   const [chartMode, setChartMode] = useState<ChartMode>("candles");
   const [isExpanded, setIsExpanded] = useState<boolean>(false);
+  const [indicators, setIndicators] = useState<ChartIndicatorConfig>(loadSavedIndicators);
+  const [indicatorsOpen, setIndicatorsOpen] = useState<boolean>(false);
+  const [resetSignal, setResetSignal] = useState<number>(0);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const toggleIndicator = (key: keyof ChartIndicatorConfig) => {
+    setIndicators((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        window.localStorage.setItem(INDICATORS_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const activeIndicatorCount = Object.values(indicators).filter(Boolean).length;
 
   const rawTicker = position?.ticker || "";
   const ticker = cleanTicker(rawTicker);
 
+  // Cerrar popover de indicadores al hacer clic fuera
+  useEffect(() => {
+    if (!indicatorsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setIndicatorsOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [indicatorsOpen]);
+
   // Resetear estado interno al cambiar de activo o cerrar
   useEffect(() => {
-    setTimeframe("1M");
+    setTimeframe("DAY");
     setChartMode("candles");
     setIsExpanded(false);
+    setIndicatorsOpen(false);
   }, [position?.ticker]);
 
   // Bloquear scroll de fondo y cerrar con Escape mientras el drawer esté abierto
@@ -41,7 +100,9 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
     document.body.style.overflow = "hidden";
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (isExpanded && !marketOnly) {
+        if (indicatorsOpen) {
+          setIndicatorsOpen(false);
+        } else if (isExpanded && !marketOnly) {
           setIsExpanded(false);
         } else {
           onClose();
@@ -53,7 +114,7 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
       window.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = originalOverflow;
     };
-  }, [position, isExpanded, marketOnly, onClose]);
+  }, [position, isExpanded, indicatorsOpen, marketOnly, onClose]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["asset-details", ticker, timeframe],
@@ -117,82 +178,215 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
 
   // 1. MODO EXPANDIDO / PANTALLA COMPLETA TRADINGVIEW
   if (isExpanded || marketOnly) {
+    const indicatorRows: {
+      key: keyof ChartIndicatorConfig;
+      label: string;
+      short: string;
+      color: string;
+      dashed?: boolean;
+    }[] = [
+      { key: "volume", label: "Volumen", short: "Vol", color: "#64748b" },
+      { key: "sma50", label: MA_META.sma50.label, short: MA_META.sma50.short, color: MA_META.sma50.color },
+      { key: "sma200", label: MA_META.sma200.label, short: MA_META.sma200.short, color: MA_META.sma200.color },
+      { key: "ema150", label: MA_META.ema150.label, short: MA_META.ema150.short, color: MA_META.ema150.color },
+      { key: "ema200", label: MA_META.ema200.label, short: MA_META.ema200.short, color: MA_META.ema200.color, dashed: true },
+    ];
+
     return (
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Gráfico expandido de ${ticker}`}
-        className="fixed inset-0 z-50 flex flex-col bg-[#070a10] p-2 sm:p-4 landscape:p-1 font-mono text-zinc-100 select-none overflow-hidden h-[100dvh] max-h-[100dvh]"
+        className="fixed inset-0 z-50 flex flex-col bg-[#070a10] p-2 sm:p-3.5 landscape:p-1.5 font-mono text-zinc-100 select-none overflow-hidden h-[100dvh] max-h-[100dvh]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Cabecera superior compacta en modo expandido */}
-        <div className="flex items-center justify-between pb-1.5 landscape:pb-0.5 border-b border-white/[0.06] flex-wrap gap-2 shrink-0">
-          <div className="flex items-center gap-2 sm:gap-3">
-            <span className="text-base sm:text-lg font-bold text-white tracking-tight">{ticker}</span>
-            <span className="text-xs font-bold tabular-nums text-white">
-              {formatAssetPrice(currentAssetPrice)}
-            </span>
-            <span
-              className={`text-[11px] font-bold tabular-nums ${
-                isDailyPos ? "text-emerald-400" : "text-rose-400"
-              }`}
-            >
-              {isDailyPos ? "+" : ""}
-              {dailyChangePct.toFixed(2)}% hoy
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Selector de Modo (Sin emojis) */}
-            <div className="inline-flex p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs">
-              <button
-                onClick={() => setChartMode("line")}
-                className={`px-2 py-0.5 rounded transition-colors ${
-                  chartMode === "line" ? "bg-white/[0.12] text-white font-bold" : "text-zinc-400 hover:text-white"
+        {/* Cabecera superior limpia en 2 filas compactas (móvil) / 1-2 filas (desktop) */}
+        <div className="flex flex-col gap-1.5 pb-2 landscape:pb-1 border-b border-white/[0.06] shrink-0">
+          {/* Fila 1: Identidad + precio + cerrar */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="text-base sm:text-lg font-bold text-white tracking-tight shrink-0">
+                {ticker}
+              </span>
+              <span className="text-xs sm:text-sm font-bold tabular-nums text-white shrink-0">
+                {formatAssetPrice(currentAssetPrice)}
+              </span>
+              <span
+                className={`text-[11px] font-semibold tabular-nums truncate ${
+                  isDailyPos ? "text-emerald-400" : "text-rose-400"
                 }`}
               >
-                Línea
-              </button>
-              <button
-                onClick={() => setChartMode("candles")}
-                className={`px-2 py-0.5 rounded transition-colors ${
-                  chartMode === "candles" ? "bg-white/[0.12] text-white font-bold" : "text-zinc-400 hover:text-white"
-                }`}
-              >
-                Velas
-              </button>
+                {isDailyPos ? "+" : ""}
+                {dailyChangePct.toFixed(2)}%
+              </span>
             </div>
 
-            {/* Selector Temporal */}
-            <div className="inline-flex p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-xs">
-              {TIMEFRAMES.map((tf) => (
-                <button
-                  key={tf}
-                  onClick={() => setTimeframe(tf)}
-                  className={`px-2 py-0.5 rounded transition-colors ${
-                    timeframe === tf ? "bg-white/[0.12] text-white font-bold" : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  {tf}
-                </button>
-              ))}
-            </div>
-
-            {/* Minimizar */}
             <button
               type="button"
-              onClick={() => marketOnly ? onClose() : setIsExpanded(false)}
-              className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
+              onClick={() => (marketOnly ? onClose() : setIsExpanded(false))}
+              className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
               title={marketOnly ? "Cerrar gráfico" : "Volver a la ficha reducida"}
               aria-label={marketOnly ? "Cerrar gráfico" : "Minimizar gráfico"}
             >
               <Minimize2 className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {/* Fila 2: Controles TradingView (sin sobrecargar móvil) */}
+          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5">
+              {/* Selector de intervalo de vela */}
+              <div className="inline-flex p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-[11px]">
+                {TIMEFRAMES.map((tf) => (
+                  <button
+                    key={tf.id}
+                    type="button"
+                    onClick={() => setTimeframe(tf.id)}
+                    className={`px-2 py-0.5 rounded transition-colors ${
+                      timeframe === tf.id
+                        ? "bg-white/[0.14] text-white font-bold"
+                        : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    {tf.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Velas / Línea */}
+              <div className="inline-flex p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setChartMode("candles")}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    chartMode === "candles"
+                      ? "bg-white/[0.14] text-white font-bold"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  Velas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartMode("line")}
+                  className={`px-2 py-0.5 rounded transition-colors ${
+                    chartMode === "line"
+                      ? "bg-white/[0.14] text-white font-bold"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  Línea
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {/* Desktop: chips inline de indicadores */}
+              <div className="hidden md:inline-flex items-center gap-1">
+                {indicatorRows.map((ind) => {
+                  const active = indicators[ind.key];
+                  return (
+                    <button
+                      key={ind.key}
+                      type="button"
+                      onClick={() => toggleIndicator(ind.key)}
+                      aria-pressed={active}
+                      className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition-colors ${
+                        active
+                          ? "bg-white/[0.08] border-white/[0.16] text-white"
+                          : "bg-transparent border-white/[0.06] text-zinc-500 hover:text-zinc-300"
+                      }`}
+                    >
+                      <span
+                        className="inline-block w-2.5 h-[2px] rounded-full"
+                        style={{
+                          backgroundColor: ind.dashed ? "transparent" : ind.color,
+                          borderTop: ind.dashed ? `2px dashed ${ind.color}` : undefined,
+                          opacity: active ? 1 : 0.4,
+                        }}
+                      />
+                      <span>{ind.short}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Móvil: botón compacto de Indicadores con popover limpio */}
+              <div ref={popoverRef} className="relative md:hidden">
+                <button
+                  type="button"
+                  onClick={() => setIndicatorsOpen((o) => !o)}
+                  aria-expanded={indicatorsOpen}
+                  aria-label="Configurar indicadores técnicos"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] transition-colors ${
+                    indicatorsOpen || activeIndicatorCount > 0
+                      ? "bg-white/[0.07] border-white/[0.14] text-zinc-100"
+                      : "bg-white/[0.03] border-white/[0.06] text-zinc-400"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3 h-3 text-sky-400" aria-hidden="true" />
+                  <span>MA</span>
+                  {activeIndicatorCount > 0 && (
+                    <span className="text-[10px] text-sky-300 tabular-nums">
+                      ({activeIndicatorCount})
+                    </span>
+                  )}
+                </button>
+
+                {indicatorsOpen && (
+                  <div className="absolute right-0 mt-1.5 w-48 rounded-xl border border-white/[0.1] bg-[#0e131f] p-1.5 shadow-2xl z-30 space-y-0.5 font-sans">
+                    <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-zinc-400 font-medium">
+                      Indicadores
+                    </div>
+                    {indicatorRows.map((ind) => {
+                      const active = indicators[ind.key];
+                      return (
+                        <button
+                          key={ind.key}
+                          type="button"
+                          onClick={() => toggleIndicator(ind.key)}
+                          aria-pressed={active}
+                          className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-xs transition-colors ${
+                            active
+                              ? "bg-white/[0.07] text-white"
+                              : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className="inline-block w-3.5 h-[2px] rounded-full shrink-0"
+                              style={{
+                                backgroundColor: ind.dashed ? "transparent" : ind.color,
+                                borderTop: ind.dashed ? `2px dashed ${ind.color}` : undefined,
+                              }}
+                            />
+                            <span className="font-mono text-[11px]">{ind.label}</span>
+                          </span>
+                          {active && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Botón Ajustar (reset zoom/pan) */}
+              <button
+                type="button"
+                onClick={() => setResetSignal((n) => n + 1)}
+                title="Ajustar vista al rango reciente"
+                aria-label="Ajustar zoom del gráfico"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.06] text-[11px] text-zinc-300 hover:text-white transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                <span className="hidden sm:inline">Ajustar</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Gráfico TradingView ocupando TODO el espacio vertical sin desbordar */}
-        <div className="flex-1 my-1 min-h-0 h-full overflow-hidden">
+        <div className="flex-1 mt-1.5 min-h-0 h-full overflow-hidden">
           {isLoading ? (
             <div className="h-full flex items-center justify-center text-xs text-zinc-500 animate-pulse font-mono">
               Descargando cotizaciones OHLC de {ticker}...
@@ -210,7 +404,9 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
               currency={currency}
               technicalLevels={stats?.technicalLevels}
               isExpanded={true}
-               onToggleExpand={() => marketOnly ? onClose() : setIsExpanded(false)}
+              indicators={indicators}
+              resetSignal={resetSignal}
+              onToggleExpand={() => (marketOnly ? onClose() : setIsExpanded(false))}
             />
           )}
         </div>
@@ -328,13 +524,14 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
           <div className="inline-flex p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.06] text-[10px]">
             {TIMEFRAMES.map((tf) => (
               <button
-                key={tf}
-                onClick={() => setTimeframe(tf)}
+                key={tf.id}
+                type="button"
+                onClick={() => setTimeframe(tf.id)}
                 className={`px-2 py-1 rounded transition-colors ${
-                  timeframe === tf ? "bg-white/[0.12] text-white font-bold" : "text-zinc-400 hover:text-zinc-200"
+                  timeframe === tf.id ? "bg-white/[0.12] text-white font-bold" : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
-                {tf}
+                {tf.label}
               </button>
             ))}
           </div>
@@ -343,11 +540,11 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
         {/* Gráfico Profesional Interactivo TradingView (Botón explícito para expandir) */}
         <div className="w-full relative group">
           {isLoading ? (
-            <div className="h-[220px] sm:h-[260px] flex items-center justify-center text-xs text-zinc-500 animate-pulse font-mono border border-white/[0.04] rounded-xl bg-[#070a10]">
+            <div className="h-[240px] sm:h-[260px] flex items-center justify-center text-xs text-zinc-500 animate-pulse font-mono border border-white/[0.04] rounded-xl bg-[#070a10]">
               Descargando cotizaciones OHLC de {ticker}...
             </div>
           ) : candles.length === 0 ? (
-            <div className="h-[220px] sm:h-[260px] flex items-center justify-center text-xs text-zinc-500 font-mono border border-white/[0.04] rounded-xl bg-[#070a10]">
+            <div className="h-[240px] sm:h-[260px] flex items-center justify-center text-xs text-zinc-500 font-mono border border-white/[0.04] rounded-xl bg-[#070a10]">
               Sin datos de cotización disponibles
             </div>
           ) : (
@@ -359,6 +556,7 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
               currency={currency}
               technicalLevels={stats?.technicalLevels}
               isExpanded={false}
+              indicators={indicators}
               onToggleExpand={() => setIsExpanded(true)}
             />
           )}

@@ -84,9 +84,31 @@ def get_company_fundamentals(raw_ticker, period_type='annual', section='full', s
                          recommendationKey=(info.get('recommendationKey') or 'N/D').upper(),
                          numberOfAnalystOpinions=info.get('numberOfAnalystOpinions'))
         historical_multiples = historical_valuation_measures(optional(lambda: t.get_valuation_measures())) if section in ('full', 'valuation') else []
+        quote_type = (info.get('quoteType') or '').upper() or None
+        etf_profile = None
+        if quote_type == 'ETF':
+            raw_ter = number(info.get('netExpenseRatio'))
+            if raw_ter is None:
+                raw_ann = number(info.get('annualReportExpenseRatio'))
+                raw_ter = raw_ann * 100 if raw_ann is not None and raw_ann < 0.2 else raw_ann
+            raw_yield = number(info.get('yield'))
+            raw_ytd = number(info.get('ytdReturn'))
+            raw_3y = number(info.get('threeYearAverageReturn'))
+            raw_5y = number(info.get('fiveYearAverageReturn'))
+            etf_profile = {
+                'fundFamily': info.get('fundFamily') or None,
+                'category': info.get('category') or None,
+                'expenseRatio': raw_ter,
+                'totalAssets': number(info.get('totalAssets')),
+                'yieldPct': raw_yield * 100 if raw_yield is not None else None,
+                'ytdReturnPct': raw_ytd * 100 if raw_ytd is not None and abs(raw_ytd) <= 5 else raw_ytd,
+                'threeYearReturnPct': raw_3y * 100 if raw_3y is not None and abs(raw_3y) <= 5 else raw_3y,
+                'fiveYearReturnPct': raw_5y * 100 if raw_5y is not None and abs(raw_5y) <= 5 else raw_5y,
+            }
         return {
             'profile': {'ticker': ticker, 'symbol': symbol, 'name': info.get('longName') or info.get('shortName'),
-                'sector': info.get('sector') or ('ETF / Fondo' if info.get('quoteType') == 'ETF' else 'N/D'),
+                'quoteType': quote_type, 'etfProfile': etf_profile,
+                'sector': info.get('sector') or ('ETF / Fondo' if quote_type == 'ETF' else 'N/D'),
                 'industry': info.get('industry') or info.get('category') or 'N/D', 'country': info.get('country'),
                 'website': info.get('website'), 'currency': info.get('currency') or None,
                 'businessDescription': info.get('longBusinessSummary') or None,

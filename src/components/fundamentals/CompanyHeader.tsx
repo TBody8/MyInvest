@@ -26,6 +26,7 @@ interface CompanyHeaderProps {
   periodType: FundamentalPeriodType;
   onChangePeriod: (period: FundamentalPeriodType) => void;
   activeTab?: FundamentalSubmenuTab;
+  isEtf?: boolean;
   portfolioPosition?: T212Position | null;
   onOpenTechnicalChart?: () => void;
   onOpenAnalyst?: () => void;
@@ -44,6 +45,7 @@ export default function CompanyHeader({
   periodType,
   onChangePeriod,
   activeTab,
+  isEtf = false,
   portfolioPosition,
   onOpenTechnicalChart,
   onOpenAnalyst,
@@ -94,11 +96,15 @@ export default function CompanyHeader({
             </div>
 
             <div className="flex items-center gap-x-2.5 gap-y-0.5 text-xs text-zinc-400 font-sans mt-1 flex-wrap">
-              {profile.sector && <span>{profile.sector}</span>}
-              {profile.industry && (
+              {profile.sector && profile.sector !== "N/D" && (
+                <span>{profile.sector}</span>
+              )}
+              {profile.industry && profile.industry !== "N/D" && (
                 <span className="text-zinc-300">{profile.industry}</span>
               )}
-              {profile.country && <span>{profile.country}</span>}
+              {profile.country && profile.country !== "N/D" && (
+                <span>{profile.country}</span>
+              )}
             </div>
           </div>
         </div>
@@ -141,7 +147,7 @@ export default function CompanyHeader({
             </button>
           )}
 
-          {onOpenAnalyst && (
+          {onOpenAnalyst && !isEtf && (
             <button
               type="button"
               onClick={onOpenAnalyst}
@@ -230,40 +236,46 @@ export default function CompanyHeader({
           )}
         </div>
 
-        <div className="flex items-center gap-2.5 ml-auto">
-          {isValuationTab && (
-            <span className="text-[11px] font-sans text-zinc-400">
-              Múltiplos anuales
-            </span>
-          )}
+        {isEtf ? (
+          <span className="text-[11px] font-sans text-sky-300/90 ml-auto">
+            Ficha de ETF
+          </span>
+        ) : (
+          <div className="flex items-center gap-2.5 ml-auto">
+            {isValuationTab && (
+              <span className="text-[11px] font-sans text-zinc-400">
+                Múltiplos anuales
+              </span>
+            )}
 
-          <div
-            role="group"
-            aria-label="Período de análisis"
-            className={`inline-flex items-center p-0.5 rounded-lg bg-white/[0.03] border border-white/[0.07] transition-opacity ${
-              isValuationTab ? "opacity-55" : ""
-            }`}
-          >
-            {PERIOD_OPTIONS.map((option) => {
-              const isActive = periodType === option.id;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={isActive}
-                  onClick={() => onChangePeriod(option.id)}
-                  className={`px-2.5 py-1 rounded-md text-xs font-sans font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
-                    isActive
-                      ? "bg-white/[0.1] text-white"
-                      : "text-zinc-400 hover:text-zinc-200"
-                  }`}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
+            <div
+              role="group"
+              aria-label="Período de análisis"
+              className={`inline-flex items-center p-0.5 rounded-lg bg-white/[0.03] border border-white/[0.07] transition-opacity ${
+                isValuationTab ? "opacity-55" : ""
+              }`}
+            >
+              {PERIOD_OPTIONS.map((option) => {
+                const isActive = periodType === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => onChangePeriod(option.id)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-sans font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                      isActive
+                        ? "bg-white/[0.1] text-white"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </header>
   );

@@ -7,10 +7,23 @@ export type FundamentalSubmenuTab =
   | "valuation"
   | "thesis";
 
+export interface EtfProfile {
+  fundFamily?: string | null;
+  category?: string | null;
+  expenseRatio?: number | null; // % anual (ej. 0.20)
+  totalAssets?: number | null;
+  yieldPct?: number | null; // % dividendo/distribución
+  ytdReturnPct?: number | null;
+  threeYearReturnPct?: number | null;
+  fiveYearReturnPct?: number | null;
+}
+
 export interface CompanyProfile {
   ticker: string;
   symbol: string;
   name: string;
+  quoteType?: string | null;
+  etfProfile?: EtfProfile | null;
   sector: string;
   industry: string;
   country?: string | null;

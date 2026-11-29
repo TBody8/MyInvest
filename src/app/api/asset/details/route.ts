@@ -39,17 +39,37 @@ interface AssetStats {
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams } = new URL(request.url);
   const rawTicker = (searchParams.get("ticker") || "NVDA").trim().toUpperCase().split("_")[0];
-  const timeframe = (searchParams.get("timeframe") || "1M").toUpperCase();
-  if (!/^[A-Z0-9][A-Z0-9.^=-]{0,39}$/.test(rawTicker) || !["1D", "1S", "1W", "1M", "1A", "1Y", "ALL", "TODO"].includes(timeframe)) {
+  const timeframe = (searchParams.get("timeframe") || "DAY").toUpperCase();
+  const allowedTimeframes = [
+    "15M", "1H", "DAY", "WEEK",
+    "1D", "1S", "1W", "1M", "1A", "1Y", "ALL", "TODO",
+  ];
+  if (!/^[A-Z0-9][A-Z0-9.^=-]{0,39}$/.test(rawTicker) || !allowedTimeframes.includes(timeframe)) {
     return NextResponse.json({ error: "Ticker o período no válido" }, { status: 400 });
   }
 
   const querySymbol = await resolveMarketSymbol(rawTicker);
 
   let interval = "1d";
-  let range = "3mo";
+  let range = "5y";
 
   switch (timeframe) {
+    case "15M":
+      interval = "15m";
+      range = "1mo";
+      break;
+    case "1H":
+      interval = "1h";
+      range = "6mo";
+      break;
+    case "DAY":
+      interval = "1d";
+      range = "5y";
+      break;
+    case "WEEK":
+      interval = "1wk";
+      range = "10y";
+      break;
     case "1D":
       interval = "15m";
       range = "1d";
@@ -75,12 +95,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       break;
     default:
       interval = "1d";
-      range = "3mo";
+      range = "5y";
   }
 
   try {
     const headers = { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" };
-    const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(querySymbol)}?interval=${interval}&range=${range}&includePrePost=true`;
+    const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(querySymbol)}?interval=${interval}&range=${range}&includePrePost=false`;
 
     const [chartRes, liveFxRate] = await Promise.all([
       fetch(chartUrl, { headers, next: { revalidate: 60 } }),
