@@ -238,6 +238,7 @@ export async function getRevolutChartPoints(
     const daysCount = dailyWindowDays(timeframe, now);
     const tradingDays = getRollingTradingDays(daysCount)
       .filter(d => timeframe !== "6M" || d >= sixMonthsAgo(now));
+    if (realCandles.length === 0 || lastCandlePrice <= 0) return [];
     // A manually recorded purchase can be dated on a non-trading day.
     const firstDay = tradingDays[0]
       ? new Date(tradingDays[0].getFullYear(), tradingDays[0].getMonth(), tradingDays[0].getDate()).getTime()
@@ -275,6 +276,12 @@ export async function getRevolutChartPoints(
         continue;
       }
 
+      // A missing quote is not a zero-profit valuation; omit this day.
+      const dayCandles = realCandles.filter(c => {
+        const d = new Date(c.timestamp);
+        return d.getFullYear() === ptDate.getFullYear() && d.getMonth() === ptDate.getMonth() && d.getDate() === ptDate.getDate();
+      });
+      if (dayCandles.length === 0) continue;
       const investedAtDay = getRevolutInvestedUpTo(trades, dayEndMs, totalCost, undatedBaselineEur);
       const isLast = i === chartDays.length - 1 || isRealToday;
 
@@ -282,10 +289,6 @@ export async function getRevolutChartPoints(
       let prof = totalValue - totalCost;
 
       if (!isLast && lastCandlePrice > 0) {
-        const dayCandles = realCandles.filter((c) => {
-          const d = new Date(c.timestamp);
-          return d.getDate() === ptDate.getDate() && d.getMonth() === ptDate.getMonth();
-        });
         if (dayCandles.length > 0) {
           const closePrice = dayCandles[dayCandles.length - 1].close;
           const returnPct = (closePrice - lastCandlePrice) / lastCandlePrice;

@@ -247,6 +247,7 @@ export async function buildRealPortfolioHistory(
     const daysCount = dailyWindowDays(timeframe, now);
     const tradingDays = getRollingTradingDays(daysCount)
       .filter(d => timeframe !== "6M" || d >= sixMonthsAgo(now));
+    if (realCandles.length === 0 || lastCandlePrice <= 0) return [];
 
     for (let i = 0; i < tradingDays.length; i++) {
       const ptDate = tradingDays[i];
@@ -273,6 +274,12 @@ export async function buildRealPortfolioHistory(
         continue;
       }
 
+      // A missing quote is not a zero-profit valuation; omit this day.
+      const dayCandles = realCandles.filter(c => {
+        const d = new Date(c.timestamp);
+        return d.getFullYear() === ptDate.getFullYear() && d.getMonth() === ptDate.getMonth() && d.getDate() === ptDate.getDate();
+      });
+      if (dayCandles.length === 0) continue;
       const investedAtDay = getInvestedUpTo(sortedTx, dayEndMs);
       const isLast = i === tradingDays.length - 1 || isRealToday;
 
@@ -280,10 +287,6 @@ export async function buildRealPortfolioHistory(
       let prof = currentProfit;
 
       if (!isLast && lastCandlePrice > 0) {
-        const dayCandles = realCandles.filter((c) => {
-          const d = new Date(c.timestamp);
-          return d.getDate() === ptDate.getDate() && d.getMonth() === ptDate.getMonth();
-        });
         if (dayCandles.length > 0) {
           const closePrice = dayCandles[dayCandles.length - 1].close;
           const returnPct = (closePrice - lastCandlePrice) / lastCandlePrice;
