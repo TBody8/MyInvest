@@ -261,9 +261,24 @@ export default function MoneyPlanView({ onBack }: { onBack: () => void }) {
           </div>
         </div>
         {entries.length ? <>
-          <div className="mt-3 flex h-3 overflow-hidden rounded-full bg-white/5" role="img" aria-label={`Distribución ${comparisonView === "actual" ? "real" : "objetivo"} del dinero para invertir`}>
-            {categories.map(category => <div key={category.key} className={category.color}
-              style={{ width: `${invest ? (comparisonView === "actual" ? actual[category.key] : goals[category.key]) / invest * 100 : 0}%` }} />)}
+          <div className="relative mt-3 h-3 overflow-hidden rounded-full bg-white/5" role="img" aria-label={`Distribución ${comparisonView === "actual" ? "real" : "objetivo"} del dinero para invertir`}>
+            {(() => {
+              let cumulative = 0;
+              const layers = categories.map((category, idx) => {
+                const ratio = invest
+                  ? (comparisonView === "actual" ? actual[category.key] : goals[category.key]) / invest
+                  : 0;
+                cumulative = Math.min(1, cumulative + ratio);
+                return { key: category.key, color: category.color, scale: cumulative, zIndex: categories.length - idx };
+              });
+              return layers.map((layer) => (
+                <div
+                  key={layer.key}
+                  className={`absolute inset-0 origin-left transition-transform duration-300 ${layer.color}`}
+                  style={{ transform: `scaleX(${layer.scale})`, zIndex: layer.zIndex }}
+                />
+              ));
+            })()}
           </div>
           <div className="mt-2 divide-y divide-white/[0.05]">
             {categories.map(category => {
@@ -287,8 +302,8 @@ export default function MoneyPlanView({ onBack }: { onBack: () => void }) {
           <span className="text-zinc-400">Interest on Cash separado <span className="block text-[10px] text-zinc-500">Fuera del reparto anterior</span></span>
           <strong className="font-mono text-base tabular-nums">{formatEur(separate / 100)}</strong>
         </div>
-        <p className="mt-2 text-[10px] text-zinc-500">
-          Objetivo sobre esta bolsa: 20 % reserva · 16 % corto · 38,4 % suelo · 25,6 % convicción.
+        <p className="mt-2 text-[10px] text-zinc-500 text-balance leading-relaxed">
+          Objetivo sobre esta bolsa: <span className="whitespace-nowrap">20 % reserva</span> · <span className="whitespace-nowrap">16 % corto</span> · <span className="whitespace-nowrap">38,4 % suelo</span> · <span className="whitespace-nowrap">25,6 % convicción.</span>
         </p>
       </section>
 
@@ -300,7 +315,7 @@ export default function MoneyPlanView({ onBack }: { onBack: () => void }) {
         <button type="button" onClick={() => setShowHistory(current => !current)}
           aria-expanded={showHistory}
           className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-3 py-2 text-xs text-zinc-300 hover:bg-white/5">
-          Historial ({entries.length}) <ChevronDown size={14} className={showHistory ? "rotate-180" : ""} />
+          Historial ({entries.length}) <ChevronDown size={14} className={`transition-transform duration-200 ${showHistory ? "rotate-180" : ""}`} />
         </button>
         {!showForm && message && <span role="status" className="text-xs text-zinc-400">{message}</span>}
       </div>
@@ -336,7 +351,7 @@ export default function MoneyPlanView({ onBack }: { onBack: () => void }) {
             <button type="button" aria-expanded={showNote} aria-controls="money-plan-note"
               onClick={() => setShowNote(current => !current)}
               className="inline-flex items-center gap-1.5 rounded-md py-1 text-xs text-zinc-400 hover:text-zinc-100 focus-visible:outline focus-visible:outline-sky-400">
-              <ChevronDown size={14} aria-hidden="true" className={showNote ? "rotate-180" : ""} />
+              <ChevronDown size={14} aria-hidden="true" className={`transition-transform duration-200 ${showNote ? "rotate-180" : ""}`} />
               Nota opcional{!showNote && form.note ? " · Añadida" : ""}
             </button>
             {showNote && <div id="money-plan-note" className="mt-2">
@@ -457,10 +472,11 @@ function MoneyInput({ label, value, onChange, emphasis }: {
 function GroupBar({ first, total, firstColor, secondColor, label }: {
   first: number; total: number; firstColor: string; secondColor: string; label: string;
 }) {
-  const percentage = total > 0 ? Math.min(100, Math.max(0, first / total * 100)) : 0;
+  const ratio = total > 0 ? Math.min(1, Math.max(0, first / total)) : 0;
+  const percentage = ratio * 100;
   return <div role="img" aria-label={`Distribución de ${label}: ${percentage.toFixed(1)} % en la primera categoría`}
-    className="flex h-1.5 overflow-hidden rounded-full bg-white/10">
-    <span className={firstColor} style={{ width: `${percentage}%` }} />
-    <span className={secondColor} style={{ width: `${total > 0 ? 100 - percentage : 0}%` }} />
+    className="relative h-1.5 overflow-hidden rounded-full bg-white/10">
+    <span className={`absolute inset-0 origin-left transition-transform duration-300 ${secondColor}`} style={{ transform: `scaleX(${total > 0 ? 1 : 0})` }} />
+    <span className={`absolute inset-0 origin-left transition-transform duration-300 ${firstColor}`} style={{ transform: `scaleX(${ratio})` }} />
   </div>;
 }

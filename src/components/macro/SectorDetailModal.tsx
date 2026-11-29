@@ -1,7 +1,9 @@
 "use client";
 
-import { X, TrendingUp, TrendingDown, Layers, Building2, CheckCircle2, ExternalLink, ArrowRight } from "lucide-react";
+import { useEffect } from "react";
+import { X, Layers, Building2, CheckCircle2, ArrowRight } from "lucide-react";
 import { SectorItem } from "@/app/api/macro/sectors/route";
+import MotionPanel from "@/components/ui/MotionPanel";
 
 interface SectorConstituent {
   ticker: string;
@@ -175,6 +177,15 @@ export default function SectorDetailModal({
   onClose,
   onSelectStock,
 }: SectorDetailModalProps) {
+  useEffect(() => {
+    if (!sector) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sector, onClose]);
+
   if (!sector) return null;
 
   const meta = SECTOR_CONSTITUENTS_DATA[sector.ticker] || {
@@ -189,152 +200,160 @@ export default function SectorDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sector-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-lg bg-[#0e1320] border border-white/[0.12] rounded-2xl p-4 sm:p-5 shadow-2xl overflow-y-auto max-h-[90vh] font-mono text-xs text-zinc-100 space-y-4"
-        onClick={(e) => e.stopPropagation()}
+      <MotionPanel
+        variant="modal"
+        className="w-full max-w-lg bg-[#0e1320] border border-white/[0.12] rounded-2xl p-4 sm:p-5 shadow-2xl overflow-y-auto max-h-[90vh] font-mono text-xs text-zinc-100"
       >
-        {/* 1. Cabecera */}
-        <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.06]">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-base sm:text-lg font-bold text-white tracking-tight">{sector.name}</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-sky-400 font-bold border border-white/[0.08]">
-                {sector.ticker}
+        <div className="space-y-4" onClick={(e) => e.stopPropagation()}>
+          {/* 1. Cabecera */}
+          <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.06]">
+            <div>
+              <div id="sector-modal-title" className="flex items-center gap-2 flex-wrap">
+                <span className="text-base sm:text-lg font-bold text-white tracking-tight">{sector.name}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-sky-400 font-bold border border-white/[0.08]">
+                  {sector.ticker}
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-400 font-sans mt-0.5">
+                {meta.description}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              aria-label="Cerrar desglose del sector"
+              onClick={onClose}
+              className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* 2. Métricas Técnicas del Sector */}
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="p-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
+              <span className="text-[10px] text-zinc-500 block uppercase font-bold">Retorno 1 Mes</span>
+              <span className={`text-xs font-bold tabular-nums mt-0.5 block ${isPos1M ? "text-emerald-400" : "text-rose-400"}`}>
+                {isPos1M ? "+" : ""}{sector.monthReturn}%
               </span>
             </div>
-            <p className="text-[11px] text-zinc-400 font-sans mt-0.5">
-              {meta.description}
-            </p>
-          </div>
 
-          <button
-            onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors shrink-0"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* 2. Métricas Técnicas del Sector */}
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="p-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
-            <span className="text-[10px] text-zinc-500 block uppercase font-bold">Retorno 1 Mes</span>
-            <span className={`text-xs font-bold tabular-nums mt-0.5 block ${isPos1M ? "text-emerald-400" : "text-rose-400"}`}>
-              {isPos1M ? "+" : ""}{sector.monthReturn}%
-            </span>
-          </div>
-
-          <div className="p-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
-            <span className="text-[10px] text-zinc-500 block uppercase font-bold">Fuerza 1 Semana</span>
-            <span className={`text-xs font-bold tabular-nums mt-0.5 block ${isPos1W ? "text-emerald-400" : "text-rose-400"}`}>
-              {isPos1W ? "+" : ""}{sector.weekReturn}%
-            </span>
-          </div>
-
-          <div className="p-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
-            <span className="text-[10px] text-zinc-500 block uppercase font-bold">Precio ETF (USD)</span>
-            <span className="text-xs font-bold text-zinc-200 tabular-nums mt-0.5 block">
-              ${sector.currentPrice}
-            </span>
-          </div>
-        </div>
-
-        {/* 3. ETFs para Invertir en este Sector */}
-        <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.05] space-y-2">
-          <div className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider flex items-center gap-1.5">
-            <Layers className="w-3.5 h-3.5 text-sky-400" />
-            <span>ETFs de Referencia para este Sector</span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
-            <div className="p-2 rounded-lg bg-black/40 border border-white/[0.04]">
-              <span className="text-zinc-500 text-[9px] block">🇺🇸 ETF Oficial Wall Street (USD)</span>
-              <span className="font-bold text-white text-xs block mt-0.5">{meta.usEtf.ticker}</span>
-              <span className="text-zinc-400 text-[9.5px] font-sans truncate block">{meta.usEtf.name}</span>
+            <div className="p-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
+              <span className="text-[10px] text-zinc-500 block uppercase font-bold">Fuerza 1 Semana</span>
+              <span className={`text-xs font-bold tabular-nums mt-0.5 block ${isPos1W ? "text-emerald-400" : "text-rose-400"}`}>
+                {isPos1W ? "+" : ""}{sector.weekReturn}%
+              </span>
             </div>
 
-            <div className="p-2 rounded-lg bg-black/40 border border-white/[0.04]">
-              <span className="text-zinc-500 text-[9px] block">🇪🇺 ETF UCITS Europeo (EUR)</span>
-              <span className="font-bold text-emerald-400 text-xs block mt-0.5">{meta.ucitsEtf.ticker}</span>
-              <span className="text-zinc-400 text-[9.5px] font-sans truncate block">{meta.ucitsEtf.name}</span>
+            <div className="p-2 rounded-lg bg-white/[0.02] border border-white/[0.04]">
+              <span className="text-[10px] text-zinc-500 block uppercase font-bold">Precio ETF (USD)</span>
+              <span className="text-xs font-bold text-zinc-200 tabular-nums mt-0.5 block">
+                ${sector.currentPrice}
+              </span>
             </div>
           </div>
-        </div>
 
-        {/* 4. Las Principales Acciones que lo Componen (Top Holdings) */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-[10px] uppercase font-bold text-zinc-400 tracking-wider">
-            <div className="flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Acciones de referencia del sector</span>
+          {/* 3. ETFs para Invertir en este Sector */}
+          <div className="p-3 rounded-xl bg-white/[0.02] border border-white/[0.05] space-y-2">
+            <div className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-sky-400" />
+              <span>ETFs de Referencia para este Sector</span>
             </div>
-            <span className="text-[10px] text-zinc-400 font-normal">Lista orientativa</span>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+              <div className="p-2 rounded-lg bg-black/40 border border-white/[0.04]">
+                <span className="text-zinc-500 text-[9px] block">🇺🇸 ETF Oficial Wall Street (USD)</span>
+                <span className="font-bold text-white text-xs block mt-0.5">{meta.usEtf.ticker}</span>
+                <span className="text-zinc-400 text-[9.5px] font-sans truncate block">{meta.usEtf.name}</span>
+              </div>
+
+              <div className="p-2 rounded-lg bg-black/40 border border-white/[0.04]">
+                <span className="text-zinc-500 text-[9px] block">🇪🇺 ETF UCITS Europeo (EUR)</span>
+                <span className="font-bold text-emerald-400 text-xs block mt-0.5">{meta.ucitsEtf.ticker}</span>
+                <span className="text-zinc-400 text-[9.5px] font-sans truncate block">{meta.ucitsEtf.name}</span>
+              </div>
+            </div>
           </div>
 
-          <div className="space-y-1.5">
-            {meta.holdings.map((stock) => {
-              const isOwned = userTickers.includes(stock.ticker);
+          {/* 4. Las Principales Acciones que lo Componen (Top Holdings con weightPct real) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-[10px] uppercase font-bold text-zinc-400 tracking-wider">
+              <div className="flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Acciones de referencia del sector</span>
+              </div>
+              <span className="text-[10px] text-zinc-400 font-normal">Peso orientativo</span>
+            </div>
 
-              return (
-                <button
-                  type="button"
-                  key={stock.ticker}
-                  onClick={() => {
-                    if (onSelectStock) {
-                      onClose();
-                      onSelectStock(stock.ticker);
-                    }
-                  }}
-                  className={`w-full text-left p-2.5 rounded-lg border transition-all flex items-center justify-between cursor-pointer group hover:border-sky-500/40 hover:bg-white/[0.06] ${
-                    isOwned
-                      ? "bg-emerald-500/10 border-emerald-500/30"
-                      : "bg-white/[0.02] border-white/[0.04]"
-                  }`}
-                  title={`Ver fundamentales completos de ${stock.ticker}`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs text-white group-hover:text-sky-300 transition-colors">
-                      {stock.ticker}
-                    </span>
-                    <span className="text-[10px] text-zinc-400 font-sans truncate max-w-[130px] sm:max-w-[180px]">
-                      {stock.name}
-                    </span>
-                    {isOwned && (
-                      <span className="text-[8px] px-1.5 py-0.2 rounded bg-emerald-400/20 text-emerald-300 font-bold border border-emerald-400/30 flex items-center gap-0.5">
-                        <CheckCircle2 className="w-2.5 h-2.5" />
-                        <span>En Cartera</span>
-                      </span>
-                    )}
-                  </div>
+            <div className="space-y-1.5">
+              {meta.holdings.map((stock) => {
+                const isOwned = userTickers.includes(stock.ticker);
 
-                  <div className="flex items-center gap-2.5">
-                    <div className="text-right">
-                      <span className="font-bold text-zinc-200 text-xs tabular-nums">
+                return (
+                  <button
+                    type="button"
+                    key={stock.ticker}
+                    onClick={() => {
+                      if (onSelectStock) {
+                        onClose();
+                        onSelectStock(stock.ticker);
+                      }
+                    }}
+                    className={`w-full text-left p-2.5 rounded-lg border transition-colors flex items-center justify-between cursor-pointer group hover:border-sky-500/40 hover:bg-white/[0.06] ${
+                      isOwned
+                        ? "bg-emerald-500/10 border-emerald-500/30"
+                        : "bg-white/[0.02] border-white/[0.04]"
+                    }`}
+                    title={`Ver fundamentales completos de ${stock.ticker}`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-bold text-xs text-white group-hover:text-sky-300 transition-colors shrink-0">
                         {stock.ticker}
                       </span>
-                      <span className="text-[9px] text-zinc-400 block">Ver cuentas</span>
+                      <span className="text-[10px] text-zinc-400 font-sans truncate max-w-[130px] sm:max-w-[180px]">
+                        {stock.name}
+                      </span>
+                      {isOwned && (
+                        <span className="text-[8px] px-1.5 py-0.5 rounded bg-emerald-400/20 text-emerald-300 font-bold border border-emerald-400/30 flex items-center gap-0.5 shrink-0">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          <span>En Cartera</span>
+                        </span>
+                      )}
                     </div>
-                    <ArrowRight className="w-3.5 h-3.5 text-zinc-500 group-hover:text-sky-400 group-hover:translate-x-0.5 transition-all" />
-                  </div>
-                </button>
-              );
-            })}
+
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="text-right">
+                        <span className="font-bold text-zinc-200 text-xs tabular-nums">
+                          {stock.weightPct.toFixed(1)}%
+                        </span>
+                        <span className="text-[9px] text-zinc-400 block">Peso ETF</span>
+                      </div>
+                      <ArrowRight className="w-3.5 h-3.5 text-zinc-500 group-hover:text-sky-400 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 5. Botón de Cierre */}
+          <div className="pt-2 border-t border-white/[0.06] flex justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200 text-xs transition-colors"
+            >
+              Cerrar Desglose
+            </button>
           </div>
         </div>
-
-        {/* 5. Botón de Cierre */}
-        <div className="pt-2 border-t border-white/[0.06] flex justify-end">
-          <button
-            onClick={onClose}
-            className="px-4 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200 text-xs transition-colors"
-          >
-            Cerrar Desglose
-          </button>
-        </div>
-      </div>
+      </MotionPanel>
     </div>
   );
 }

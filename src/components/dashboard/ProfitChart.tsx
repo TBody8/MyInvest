@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -17,6 +17,7 @@ import TimeframeSelector from "./TimeframeSelector";
 import ChartViewSelector from "./ChartViewSelector";
 import { EVENT_COLORS } from "@/lib/chartEvents";
 import ChartEventMarker from "./ChartEventMarker";
+import MotionPanel from "@/components/ui/MotionPanel";
 
 interface ProfitChartProps {
   data?: Record<Timeframe, ChartPoint[]>;
@@ -347,6 +348,29 @@ export default function ProfitChart({
     text: "Mercado Cerrado",
   });
   const [showHoursTooltip, setShowHoursTooltip] = useState(false);
+  const hoursRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showHoursTooltip) return;
+    const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (hoursRef.current && !hoursRef.current.contains(event.target as Node)) {
+        setShowHoursTooltip(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowHoursTooltip(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside, { passive: true });
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [showHoursTooltip]);
 
   useEffect(() => {
     function evaluateMarketStatus() {
@@ -394,9 +418,12 @@ export default function ProfitChart({
         />
 
         {/* Indicador de Mercado minimalista con micro-menú flotante de horarios */}
-        <div className="relative inline-flex items-center">
+        <div ref={hoursRef} className="relative inline-flex items-center">
           {showHoursTooltip && (
-            <div className="absolute bottom-full right-0 mb-1.5 z-50 bg-[#0e131f]/95 border border-white/[0.12] rounded-md px-2.5 py-1.5 shadow-2xl backdrop-blur-md text-[9px] font-mono whitespace-nowrap pointer-events-none animate-in fade-in zoom-in-95 duration-100">
+            <MotionPanel
+              variant="dropdown"
+              className="absolute bottom-full right-0 mb-1.5 z-50 bg-[#0e131f]/95 border border-white/[0.12] rounded-md px-2.5 py-1.5 shadow-2xl backdrop-blur-md text-[9px] font-mono whitespace-nowrap"
+            >
               <div className="flex items-center justify-between gap-3 text-zinc-300">
                 <span className="text-zinc-500">Pre-Market</span>
                 <span className="font-medium text-zinc-200">10:00 - 15:30</span>
@@ -409,18 +436,15 @@ export default function ProfitChart({
                 <span className="text-zinc-500">After-Market</span>
                 <span className="font-medium text-zinc-200">22:00 - 02:00</span>
               </div>
-            </div>
+            </MotionPanel>
           )}
 
-          <span
-            onMouseEnter={() => setShowHoursTooltip(true)}
-            onMouseLeave={() => setShowHoursTooltip(false)}
-            onMouseDown={() => setShowHoursTooltip(true)}
-            onMouseUp={() => setShowHoursTooltip(false)}
-            onTouchStart={() => setShowHoursTooltip(true)}
-            onTouchEnd={() => setShowHoursTooltip(false)}
-            onTouchCancel={() => setShowHoursTooltip(false)}
-            className="cursor-pointer select-none inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono bg-white/[0.03] border border-white/[0.06] text-zinc-300 hover:bg-white/[0.06] transition-colors"
+          <button
+            type="button"
+            onClick={() => setShowHoursTooltip((prev) => !prev)}
+            aria-expanded={showHoursTooltip}
+            aria-label="Ver horarios de mercado"
+            className="cursor-pointer select-none inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono bg-white/[0.03] border border-white/[0.06] text-zinc-300 hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
           >
             <span
               className={`w-1.5 h-1.5 rounded-full ${
@@ -428,13 +452,13 @@ export default function ProfitChart({
               }`}
             />
             <span>{marketStatus.text}</span>
-          </span>
+          </button>
         </div>
       </div>
 
       {/* Gráfico Recharts con línea gris en inactivo y curva activa condicional */}
       <div
-        className="w-full h-[220px] sm:h-[280px] touch-none select-none"
+        className="w-full h-[220px] sm:h-[280px] touch-pan-y select-none"
         data-testid="portfolio-chart"
         onMouseEnter={() => setIsInteracting(true)}
         onMouseLeave={() => setIsInteracting(false)}
@@ -553,16 +577,29 @@ export default function ProfitChart({
               <XAxis
                 dataKey="chartIndex"
                 type="number"
-                domain={[0, processedPoints.length - 1]}
-                ticks={processedPoints.map((_, index) => index)}
+                domain={[0, Math.max(0, processedPoints.length - 1)]}
+                ticks={(() => {
+                  const n = processedPoints.length;
+                  if (n <= 1) return [0];
+                  const maxTicks = timeframe === "D" ? 5 : timeframe === "W" ? 5 : 6;
+                  if (n <= maxTicks) return processedPoints.map((_, index) => index);
+                  const step = (n - 1) / (maxTicks - 1);
+                  const indices = new Set<number>();
+                  for (let i = 0; i < maxTicks; i++) {
+                    indices.add(Math.round(i * step));
+                  }
+                  indices.add(n - 1);
+                  return Array.from(indices).sort((a, b) => a - b);
+                })()}
                 tickFormatter={(index) => processedPoints[index]?.date ?? ""}
                 stroke="#a1a1aa"
                 fontSize={10}
                 tickLine={false}
                 axisLine={false}
                 dy={6}
-                interval={timeframe === "6M" ? "preserveStartEnd" : timeframe === "M" ? 3 : timeframe === "D" ? 3 : 0}
-                minTickGap={timeframe === "6M" ? 45 : 4}
+                padding={{ left: 8, right: 8 }}
+                interval="preserveStartEnd"
+                minTickGap={36}
                 tick={{ fill: "#a1a1aa" }}
               />
 

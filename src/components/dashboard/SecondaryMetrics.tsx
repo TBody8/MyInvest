@@ -37,10 +37,10 @@ export default function SecondaryMetrics({ metrics }: SecondaryMetricsProps) {
 
   return (
     <section className="border-t border-white/[0.06] pt-3 pb-2">
-      <div className="grid grid-cols-4 divide-x divide-white/[0.06] text-center">
+      <div className="grid grid-cols-2 sm:grid-cols-4 text-center">
         {/* 1. TWR (Rigor FinanceToolkit) */}
         <div
-          className="px-1 sm:px-3"
+          className="px-2 py-2 sm:py-0 sm:px-3 border-b border-r border-white/[0.06] sm:border-b-0"
           title={
             isEstimated
               ? "TWR estimado sobre la curva reconstruida mientras se acumulan valoraciones diarias reales."
@@ -69,7 +69,7 @@ export default function SecondaryMetrics({ metrics }: SecondaryMetricsProps) {
 
         {/* 2. vs S&P 500 */}
         <div
-          className="px-1 sm:px-3"
+          className="px-2 py-2 sm:py-0 sm:px-3 border-b border-white/[0.06] sm:border-b-0 sm:border-r"
           title={
             sp500Return != null
               ? `Diferencia de tu TWR frente al S&P 500 (${formatPct(sp500Return)}) en el mismo período${isEstimated ? " (estimado)" : ""}.`
@@ -97,7 +97,7 @@ export default function SecondaryMetrics({ metrics }: SecondaryMetricsProps) {
         </div>
 
         {/* 3. CONCENTRACIÓN */}
-        <div className="px-1 sm:px-3">
+        <div className="px-2 py-2 sm:py-0 sm:px-3 border-r border-white/[0.06]">
           <div className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-400">
             Concentración
           </div>
@@ -115,7 +115,7 @@ export default function SecondaryMetrics({ metrics }: SecondaryMetricsProps) {
         </div>
 
         {/* 4. DIVERSIFICACIÓN / CORRELACIÓN (Stock-Correlation) */}
-        <div className="px-1 sm:px-3">
+        <div className="px-2 py-2 sm:py-0 sm:px-3">
           <div className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-zinc-400">
             Diversificación
           </div>
@@ -125,7 +125,7 @@ export default function SecondaryMetrics({ metrics }: SecondaryMetricsProps) {
             )}`}
           >
             <span>{diversification?.score != null ? diversification.score.toFixed(2) : "N/D"}</span>
-            <span className="text-[9px] uppercase font-sans font-medium px-1 py-0.2 rounded bg-white/[0.04]">
+            <span className="text-[9px] uppercase font-sans font-medium px-1 py-0.5 rounded bg-white/[0.04]">
               {diversification?.label || "Sin datos"}
             </span>
           </div>

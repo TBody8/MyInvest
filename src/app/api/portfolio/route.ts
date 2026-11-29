@@ -13,7 +13,7 @@ import {
   computeMonthlyHeatmapFromPoints,
 } from "@/lib/calculations";
 import { buildRealPortfolioHistory, clearCandleCache } from "@/lib/marketHistory";
-import { getRevolutPositions, getRevolutChartPoints, getRevolutTrades } from "@/lib/revolut";
+import { getRevolutPositions, getRevolutChartPoints, getRevolutTrades, getRevolutCashFlows } from "@/lib/revolut";
 import { clearQuoteCache, getLiveEurUsdRate } from "@/lib/quotes";
 import {
   calculatePortfolioDiversification,
@@ -212,6 +212,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     // 2. OBTENER DATOS DE REVOLUT (solo si broker !== "t212")
     let revolutPositions: T212Position[] = [];
+    let revolutCashFlows: T212Transaction[] = [];
+    let revolutHasCashFlows = false;
     let revolutTotalValue = 0;
     let revolutInvested = 0;
     let revolutProfit = 0;
@@ -220,14 +222,19 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const unpricedPositions: NonNullable<DashboardData["unpricedPositions"]> = [];
 
     if (broker !== "t212") {
-      const [positions, history] = await Promise.all([
+      const [positions, history, cashFlows] = await Promise.all([
         getRevolutPositions(unpricedPositions),
         getRevolutTrades(),
+        getRevolutCashFlows(),
       ]);
       revolutTrades = history.trades;
       revolutPositions = positions;
+      revolutCashFlows = cashFlows;
       revolutTotalValue = revolutPositions.reduce((acc, p) => acc + (p.currentValue || 0), 0);
-      revolutInvested = revolutPositions.reduce((acc, p) => acc + (p.totalCost || 0), 0);
+      const openPositionsCost = revolutPositions.reduce((acc, p) => acc + (p.totalCost || 0), 0);
+      const netRevolutCash = revolutCashFlows.reduce((sum, tx) => sum + tx.amount, 0);
+      revolutHasCashFlows = revolutCashFlows.length > 0 && netRevolutCash > 0;
+      revolutInvested = revolutHasCashFlows ? Number(netRevolutCash.toFixed(2)) : openPositionsCost;
       revolutPositions = revolutPositions.map(p => ({
         ...p, capitalWeightPct: capitalWeight(p, revolutInvested) ?? undefined,
       }));
@@ -236,11 +243,22 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
       if (revolutPositions.length) {
         const pricedHistory = await getRevolutTrades(new Set(revolutPositions.map(p => p.ticker)));
-        const events: ChartEvent[] = revolutTrades.map((trade, index) => ({
-          id: `REVOLUT:${trade.ticker}:${trade.timestamp}:${trade.type}:${index}`,
-          broker: "REVOLUT", type: trade.type, timestamp: trade.timestamp,
-          label: `${trade.type === "SELL" ? "Venta" : "Compra"} ${trade.ticker} · ${trade.totalEur.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · ${trade.date}`,
-        }));
+        const events: ChartEvent[] = [
+          ...revolutTrades.map((trade, index) => ({
+            id: `REVOLUT:${trade.ticker}:${trade.timestamp}:${trade.type}:${index}`,
+            broker: "REVOLUT" as const, type: trade.type, timestamp: trade.timestamp,
+            label: `${trade.type === "SELL" ? "Venta" : "Compra"} ${trade.ticker} · ${trade.totalEur.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · ${trade.date}`,
+          })),
+          ...revolutCashFlows
+            .filter(tx => tx.type === "DEPOSIT" && Number.isFinite(Date.parse(tx.dateTime)))
+            .map(tx => ({
+              id: `REVOLUT:cash:${tx.id}`,
+              broker: "REVOLUT" as const,
+              type: "DEPOSIT" as const,
+              timestamp: Date.parse(tx.dateTime),
+              label: `Depósito Revolut · ${tx.amount.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · ${new Date(tx.dateTime).toLocaleDateString("es-ES")}`,
+            })),
+        ];
         revolutChartData = Object.fromEntries(await Promise.all(timeframes.map(async tf => {
           const points = await getRevolutChartPoints(tf, revolutTotalValue, revolutInvested,
             revolutPositions, pricedHistory.trades, pricedHistory.undatedBaselineEur);
@@ -403,6 +421,16 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
     const liveFxRate = await getLiveEurUsdRate().catch(() => undefined);
 
+    const taggedT212Transactions: T212Transaction[] = transactions.map(tx => ({ ...tx, broker: "T212" as const }));
+    const mergedTransactions: T212Transaction[] =
+      broker === "t212"
+        ? taggedT212Transactions
+        : broker === "revolut"
+          ? revolutCashFlows
+          : [...taggedT212Transactions, ...revolutCashFlows].sort(
+              (a, b) => Date.parse(b.dateTime) - Date.parse(a.dateTime)
+            );
+
     const payload: DashboardData = {
       unpricedPositions,
       chartEventsNotice,
@@ -410,7 +438,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         ...(metricsEstimated || heatmapEstimated
           ? ["Métricas históricas (TWR, vs S&P 500 y rendimiento mensual) estimadas sobre la curva reconstruida mientras se acumulan valoraciones diarias reales."]
           : []),
-        ...(broker !== "t212" ? ["Revolut: el resultado mostrado solo incluye posiciones abiertas; no incorpora el beneficio o pérdida de ventas cerradas."] : []),
+        ...(broker !== "t212" && !revolutHasCashFlows ? ["Revolut: el resultado mostrado solo incluye posiciones abiertas; importa un extracto CSV con depósitos/retiradas para incluir aportaciones netas."] : []),
         ...(finalDailyChange.amount != null && finalPositions.length ? ["La variación diaria es una estimación basada en cotizaciones; puede no recoger divisa ni flujos de efectivo."] : []),
         ...(unpricedPositions.length ? ["Valoración parcial: los activos sin cotización no están incluidos en los importes ni en las métricas."] : []),
       ].join(" "),
@@ -427,10 +455,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       chartData: finalChartData,
       heatmap,
       heatmapEstimated,
-      transactions: transactions.slice(0, 20),
+      transactions: mergedTransactions.slice(0, 30),
       tradeActivity: buildTradeActivity(orderEvents, revolutTrades),
       tradeActivityNotice,
       isDemoData: broker !== "revolut" && isDemoData,
+      revolutHasCashFlows,
       lastUpdated: new Date().toISOString(),
       broker,
       eurUsdRate: liveFxRate,

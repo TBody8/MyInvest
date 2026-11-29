@@ -1,31 +1,25 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   X,
   Scale,
-  TrendingUp,
-  TrendingDown,
-  RotateCcw,
   Copy,
   Check,
-  AlertCircle,
-  HelpCircle,
-  Percent,
-  Coins,
   ShieldCheck,
-  Target,
-  Zap,
   Sparkles,
   Info,
   ChevronDown,
   ChevronUp,
   Droplets,
-  SlidersHorizontal,
+  CheckCircle2,
+  AlertTriangle,
+  Lightbulb,
 } from "lucide-react";
 import { T212Position } from "@/types/trading212";
 import { formatEur, cleanTicker, isETF } from "@/lib/utils";
+import MotionPanel from "@/components/ui/MotionPanel";
 import type { OpportunitySignal } from "@/app/api/portfolio/opportunity-signals/route";
 
 interface RebalanceDrawerProps {
@@ -46,6 +40,13 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
   const [isTimingFilterActive, setIsTimingFilterActive] = useState<boolean>(true);
   const [expandedDetailsTicker, setExpandedDetailsTicker] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    };
+  }, []);
 
   // Bloqueo de scroll y tecla ESC
   useEffect(() => {
@@ -151,8 +152,11 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
   };
 
   const totalTargetPct = useMemo(() => {
-    return Object.values(targets).reduce((a, b) => a + b, 0);
-  }, [targets]);
+    return validPositions.reduce((acc, pos) => {
+      const ticker = cleanTicker(pos.ticker);
+      return acc + (targets[ticker] ?? 0);
+    }, 0);
+  }, [validPositions, targets]);
 
   // Aplicar Presets Estructurales
   const applyPreset = (preset: "fitintrade" | "current" | "equal") => {
@@ -322,7 +326,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
     };
   }, [validPositions, totalPortfolioValue, targets, depositAmount, mode, totalTargetPct, signals, isTimingFilterActive]);
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     const buyOrders = analysis.items
       .filter((it) => it.proposedOrder >= 1)
       .map((it) => `• ${it.ticker}: Comprar ${formatEur(it.proposedOrder)} (${it.opportunity.label})`)
@@ -330,28 +334,37 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
 
     const liquidityNote =
       analysis.reservedLiquidity > 0.5
-        ? `\n💧 Liquidez Reservada (Pólvora Seca): ${formatEur(analysis.reservedLiquidity)} (Acciones en HOLD/espera)`
+        ? `\nLiquidez Reservada (Pólvora Seca): ${formatEur(analysis.reservedLiquidity)} (Acciones en HOLD/espera)`
         : "";
 
-    const header = `⚖️ Plan de Rebalanceo Inteligente (${formatEur(depositAmount)} aportados):\n`;
+    const header = `Plan de Rebalanceo Inteligente (${formatEur(depositAmount)} aportados):\n`;
     const fullText = `${header}${buyOrders || "Sin compras necesarias: mantener cartera."}${liquidityNote}`;
 
-    navigator.clipboard.writeText(fullText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(fullText);
+      setCopied(true);
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+      copyTimeoutRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API no disponible o bloqueada por permisos del navegador
+    }
   };
 
   if (!isOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center sm:items-center bg-black/85 backdrop-blur-md animate-in fade-in duration-150 overflow-hidden"
+      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center sm:items-center bg-black/85 backdrop-blur-md overflow-hidden"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-5xl h-[92dvh] sm:h-auto sm:max-h-[90vh] bg-[#080b11] border border-white/10 rounded-t-2xl sm:rounded-2xl flex flex-col shadow-2xl overflow-hidden font-mono text-xs text-zinc-100"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <MotionPanel variant="sheet" className="w-full max-w-5xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rebalanceador Inteligente de Cartera"
+          className="w-full h-[92dvh] sm:h-auto sm:max-h-[90vh] bg-[#080b11] border border-white/10 rounded-t-2xl sm:rounded-2xl flex flex-col shadow-2xl overflow-hidden font-mono text-xs text-zinc-100"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* Píldora de agarre táctil en móvil */}
         <div className="w-10 h-1 bg-white/20 rounded-full mx-auto my-1.5 sm:hidden shrink-0" />
 
@@ -377,7 +390,9 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
             </div>
 
             <button
+              type="button"
               onClick={onClose}
+              aria-label="Cerrar rebalanceador"
               className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors shrink-0"
               title="Cerrar (Esc)"
             >
@@ -390,8 +405,9 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
             {/* Interruptor del Filtro Inteligente de Timing */}
             <div className="flex items-center gap-2 flex-wrap">
               <button
+                type="button"
                 onClick={() => setIsTimingFilterActive(!isTimingFilterActive)}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all ${isTimingFilterActive
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${isTimingFilterActive
                   ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
                   : "bg-white/[0.04] border-white/[0.08] text-zinc-400 hover:text-zinc-200"
                   }`}
@@ -412,11 +428,13 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[10px] text-zinc-500 hidden sm:inline">Estrategia:</span>
               <button
+                type="button"
                 onClick={() => applyPreset("fitintrade")}
-                className="px-2 py-1 rounded bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/20 text-[10px] text-sky-300 font-bold transition-colors"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/20 text-[10px] text-sky-300 font-bold transition-colors"
                 title="65% Suelo / 25% Convicción / 10% Táctica"
               >
-                🛡️ Fitintrade (65/25/10)
+                <ShieldCheck className="w-3 h-3" />
+                <span>Fitintrade (65/25/10)</span>
               </button>
               <button
                 onClick={() => applyPreset("current")}
@@ -445,6 +463,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
                 <span className="text-zinc-400 font-bold">€</span>
                 <input
                   type="number"
+                  aria-label="Aportación mensual en euros"
                   min="0"
                   step="50"
                   value={depositAmount}
@@ -464,8 +483,18 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
               <strong className="text-xs sm:text-sm font-bold text-white block">
                 {analysis.sueloPct.toFixed(1)}% <span className="text-[10px] text-zinc-500 font-normal">/ Meta 65%</span>
               </strong>
-              <span className="text-[9px] text-zinc-500">
-                {analysis.sueloPct >= 60 ? "🟢 En Rango Óptimo" : "⚠️ Requiere Apuntalar"}
+              <span className="text-[9px] text-zinc-500 inline-flex items-center gap-1">
+                {analysis.sueloPct >= 60 ? (
+                  <>
+                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                    <span>En Rango Óptimo</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="w-3 h-3 text-amber-400" />
+                    <span>Requiere Apuntalar</span>
+                  </>
+                )}
               </span>
             </div>
 
@@ -535,7 +564,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
 
                           {/* Tag de Bolsa del Mapa */}
                           <span
-                            className={`text-[9px] px-1.5 py-0.2 rounded font-bold uppercase tracking-wider ${it.bag === "suelo"
+                            className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase tracking-wider ${it.bag === "suelo"
                               ? "bg-sky-500/10 text-sky-300 border border-sky-500/20"
                               : it.bag === "conviccion"
                                 ? "bg-indigo-500/10 text-indigo-300 border border-indigo-500/20"
@@ -553,6 +582,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
                           <span className="text-zinc-500">Obj:</span>
                           <input
                             type="number"
+                            aria-label={`Peso objetivo para ${it.ticker} en porcentaje`}
                             min="0"
                             max="100"
                             step="1"
@@ -570,7 +600,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
                         <button
                           type="button"
                           onClick={() => setExpandedDetailsTicker(isExpanded ? null : it.ticker)}
-                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-all active:scale-95 ${opp.badgeColor === "emerald"
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1 transition-[background-color,border-color,color,transform] active:scale-95 ${opp.badgeColor === "emerald"
                             ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
                             : opp.badgeColor === "amber"
                               ? "bg-amber-500/10 border-amber-500/30 text-amber-300"
@@ -605,7 +635,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
 
                     {/* Panel Desplegable de Razones Cuantitativas (Optimizado para móvil) */}
                     {isExpanded && (
-                      <div className="mt-2.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-[11px] space-y-2 animate-in fade-in duration-100">
+                      <MotionPanel variant="dropdown" className="mt-2.5 p-2.5 rounded-xl bg-white/[0.03] border border-white/[0.08] text-[11px] space-y-2">
                         <div className="flex items-center justify-between text-zinc-300 font-bold border-b border-white/[0.06] pb-1">
                           <span className="flex items-center gap-1.5 text-sky-300">
                             <Info className="w-3.5 h-3.5" />
@@ -659,7 +689,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
                             </div>
                           </div>
                         )}
-                      </div>
+                      </MotionPanel>
                     )}
                   </div>
                 );
@@ -669,14 +699,18 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
 
           {/* 5. Guía de Ejecución */}
           <div className="p-2.5 sm:p-3 rounded-xl bg-white/[0.02] border border-white/[0.06] text-[10px] text-zinc-400 leading-relaxed space-y-1">
-            <p>
-              💡 <strong>Regla de Preservación de Capital</strong>: Las acciones satélite en <strong>HOLD</strong> no
-              reciben aportaciones para no perseguir precios altos sin descuento. El dinero no gastado ({formatEur(analysis.reservedLiquidity)})
-              se conserva como <strong>Pólvora Seca</strong> en tu liquidez para aprovechar futuros pullbacks.
+            <p className="flex items-start gap-2">
+              <Lightbulb className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                <strong>Regla de Preservación de Capital</strong>: Las acciones satélite en <strong>HOLD</strong> no
+                reciben aportaciones para no perseguir precios altos sin descuento. El dinero no gastado ({formatEur(analysis.reservedLiquidity)})
+                se conserva como <strong>Pólvora Seca</strong> en tu liquidez para aprovechar futuros pullbacks.
+              </span>
             </p>
           </div>
         </div>
-      </div>
+        </div>
+      </MotionPanel>
     </div>
   );
 }

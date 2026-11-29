@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ResponsiveContainer,
@@ -12,8 +12,9 @@ import {
   ReferenceLine,
   CartesianGrid,
 } from "recharts";
-import { ChevronDown, AlertTriangle, ShieldCheck, Flame, Maximize2, X, Minimize2 } from "lucide-react";
+import { ChevronDown, AlertTriangle, ShieldCheck, Flame, Maximize2, Minimize2, RefreshCw } from "lucide-react";
 import { formatCompactEur } from "@/lib/utils";
+import MotionPanel from "@/components/ui/MotionPanel";
 
 type IndexKey = "SP500" | "NASDAQ" | "DOW" | "RUSSELL";
 type TimeframeKey = "1W" | "1M" | "6M" | "1Y" | "ALL";
@@ -101,20 +102,53 @@ export default function VixCompareChart() {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
 
-  // Bloquear el scroll de la página cuando el gráfico VIX se expande
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const expandedDropdownRef = useRef<HTMLDivElement>(null);
+
+  // Cerrar dropdown al hacer clic fuera o pulsar Escape
   useEffect(() => {
-    if (isExpanded) {
-      const prevOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-      return () => {
-        document.body.style.overflow = prevOverflow;
-      };
-    }
-  }, [isExpanded]);
+    if (!isDropdownOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node;
+      const inMain = dropdownRef.current?.contains(target);
+      const inExpanded = expandedDropdownRef.current?.contains(target);
+      if (!inMain && !inExpanded) {
+        setIsDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsDropdownOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("touchstart", handleOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("touchstart", handleOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isDropdownOpen]);
+
+  // Bloquear scroll y cerrar modo expandido con Escape
+  useEffect(() => {
+    if (!isExpanded) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isDropdownOpen) {
+        setIsExpanded(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isExpanded, isDropdownOpen]);
 
   const activeIndexInfo = INDICES.find((i) => i.id === selectedIndex) || INDICES[0];
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["vix-compare", selectedIndex, selectedTimeframe],
     queryFn: async () => {
       const res = await fetch(`/api/macro/vix-compare?index=${selectedIndex}&timeframe=${selectedTimeframe}`);
@@ -126,9 +160,8 @@ export default function VixCompareChart() {
 
   const points: VixPoint[] = data?.points || [];
   const currentVix: number | null = typeof data?.currentVixPrice === "number" ? data.currentVixPrice : null;
-  const vixRegime = data?.vixRegime || null;
+  const vixRegime: string | null = data?.vixRegime ?? null;
 
-  // Cálculo matemático de ticks para distribuir los meses de forma uniforme (soluciona hueco entre agosto y noviembre)
   const xTicks = useMemo(() => {
     if (!points || points.length === 0) return undefined;
     const targetCount = 5;
@@ -142,7 +175,7 @@ export default function VixCompareChart() {
     return Array.from(new Set(result));
   }, [points]);
 
-  // Renderizador personalizado de etiquetas X: en "TODO" muestra el Año destacado y el Mes sutil
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const renderCustomXTick = (props: any): React.ReactElement => {
     const { x, y, payload } = props;
     const val = String(payload?.value || "");
@@ -170,20 +203,75 @@ export default function VixCompareChart() {
     );
   };
 
+  const renderIndexDropdown = (refObj: React.RefObject<HTMLDivElement | null>, suffixLabel = "vs VIX") => (
+    <div ref={refObj} className="relative">
+      <button
+        type="button"
+        aria-expanded={isDropdownOpen}
+        aria-haspopup="listbox"
+        onClick={() => setIsDropdownOpen((prev) => !prev)}
+        className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs font-mono text-zinc-200 transition-colors"
+      >
+        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: activeIndexInfo.color }} />
+        <span className="font-semibold">
+          {activeIndexInfo.label} {suffixLabel}
+        </span>
+        <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${isDropdownOpen ? "rotate-180" : ""}`} />
+      </button>
+
+      {isDropdownOpen && (
+        <MotionPanel
+          variant="dropdown"
+          className="absolute left-0 top-full mt-1.5 z-40 w-44 rounded-lg bg-[#0e131f] border border-white/[0.1] shadow-2xl p-1 font-mono text-xs"
+        >
+          <div role="listbox" aria-label="Seleccionar índice">
+            {INDICES.map((idxItem) => (
+              <button
+                key={idxItem.id}
+                type="button"
+                role="option"
+                aria-selected={selectedIndex === idxItem.id}
+                onClick={() => {
+                  setSelectedIndex(idxItem.id);
+                  setIsDropdownOpen(false);
+                }}
+                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-left transition-colors ${
+                  selectedIndex === idxItem.id
+                    ? "bg-white/[0.08] text-white font-medium"
+                    : "text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: idxItem.color }} />
+                <span>{idxItem.label}</span>
+              </button>
+            ))}
+          </div>
+        </MotionPanel>
+      )}
+    </div>
+  );
+
   const renderChart = (heightClass = "h-[240px] sm:h-[300px]") => (
-    <div className={`w-full ${heightClass} relative cursor-pointer`} onClick={() => !isExpanded && setIsExpanded(true)}>
+    <div className={`w-full ${heightClass} relative`}>
       {isLoading ? (
         <div className="h-full flex items-center justify-center text-xs text-zinc-500 font-mono animate-pulse">
           Sincronizando cotizaciones con Wall Street...
         </div>
       ) : isError || points.length === 0 ? (
-        <div className="h-full flex items-center justify-center text-xs text-rose-400 font-mono">
-          Error cargando datos de mercado
+        <div className="h-full flex flex-col items-center justify-center gap-2.5 text-center font-mono">
+          <span className="text-xs text-rose-400">Error cargando datos de mercado</span>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs text-zinc-200 transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Reintentar</span>
+          </button>
         </div>
       ) : (
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={points} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-            {/* Cuadrícula gris muy tenue horizontal y vertical */}
             <CartesianGrid stroke="rgba(255, 255, 255, 0.04)" strokeDasharray="2 2" vertical={true} />
             <XAxis
               dataKey="date"
@@ -194,10 +282,10 @@ export default function VixCompareChart() {
               tickLine={false}
               axisLine={false}
               dy={6}
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
               tick={renderCustomXTick as any}
             />
 
-            {/* Eje Y Izquierdo: Índice (S&P 500, Nasdaq, etc.) */}
             <YAxis
               yAxisId="left"
               orientation="left"
@@ -211,7 +299,6 @@ export default function VixCompareChart() {
               width={45}
             />
 
-            {/* Eje Y Derecho: VIX (Escala 10 a 45) */}
             <YAxis
               yAxisId="right"
               orientation="right"
@@ -230,11 +317,9 @@ export default function VixCompareChart() {
               cursor={{ stroke: "#ffffff", strokeWidth: 1, strokeDasharray: "3 3", opacity: 0.25 }}
             />
 
-            {/* Líneas guía de régimen del VIX */}
             <ReferenceLine yAxisId="right" y={25} stroke="#f43f5e" strokeDasharray="3 3" strokeWidth={1} />
             <ReferenceLine yAxisId="right" y={15} stroke="#34d399" strokeDasharray="3 3" strokeWidth={1} />
 
-            {/* 1. Curva del Índice (Eje Izquierdo) */}
             <Line
               yAxisId="left"
               type="monotone"
@@ -245,7 +330,6 @@ export default function VixCompareChart() {
               isAnimationActive={false}
             />
 
-            {/* 2. Curva del VIX (Eje Derecho) */}
             <Line
               yAxisId="right"
               type="monotone"
@@ -258,57 +342,44 @@ export default function VixCompareChart() {
           </ComposedChart>
         </ResponsiveContainer>
       )}
-
-      {!isExpanded && (
-        <div className="absolute top-2 right-2 p-1 rounded bg-black/40 border border-white/[0.08] text-zinc-400 hover:text-white pointer-events-none">
-          <Maximize2 className="w-3 h-3" />
-        </div>
-      )}
     </div>
   );
+
+  const regimeLabel =
+    vixRegime == null
+      ? "—"
+      : vixRegime === "PANIC"
+      ? "Pánico"
+      : vixRegime === "ELEVATED"
+      ? "Elevada"
+      : "Normal";
+
+  const regimeClass =
+    vixRegime == null
+      ? "text-zinc-500 font-bold"
+      : vixRegime === "PANIC"
+      ? "text-rose-400 font-bold"
+      : vixRegime === "ELEVATED"
+      ? "text-amber-400 font-bold"
+      : "text-emerald-400 font-bold";
 
   return (
     <>
       <div className="border border-white/[0.06] rounded-xl bg-[#080b11]/70 p-3 sm:p-4">
-        {/* Cabecera del gráfico con selector de índice y selector temporal */}
+        {/* Cabecera del gráfico con selector de índice, selector temporal y botón real de ampliar */}
         <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
-          {/* Selector de índice */}
-          <div className="relative">
-            <button
-              onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.06] text-xs font-mono text-zinc-200 transition-colors"
-            >
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: activeIndexInfo.color }} />
-              <span className="font-semibold">{activeIndexInfo.label} vs VIX</span>
-              <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${isDropdownOpen ? "rotate-180" : ""}`} />
-            </button>
+          {renderIndexDropdown(dropdownRef, "vs VIX")}
 
-            {isDropdownOpen && (
-              <div className="absolute left-0 top-full mt-1.5 z-40 w-44 rounded-lg bg-[#0e131f] border border-white/[0.1] shadow-2xl p-1 font-mono text-xs animate-in fade-in zoom-in-95 duration-150">
-                {INDICES.map((idxItem) => (
-                  <button
-                    key={idxItem.id}
-                    onClick={() => {
-                      setSelectedIndex(idxItem.id);
-                      setIsDropdownOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-left transition-colors ${
-                      selectedIndex === idxItem.id ? "bg-white/[0.08] text-white font-medium" : "text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
-                    }`}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: idxItem.color }} />
-                    <span>{idxItem.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Régimen actual del VIX y selectores temporales */}
           <div className="flex items-center gap-2 flex-wrap">
             {/* Badge del VIX */}
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/10 border border-amber-500/25 text-amber-300">
-              {vixRegime === "PANIC" ? <Flame className="w-3 h-3 text-rose-400" /> : vixRegime === "ELEVATED" ? <AlertTriangle className="w-3 h-3 text-amber-400" /> : <ShieldCheck className="w-3 h-3 text-emerald-400" />}
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/10 border border-amber-500/25 text-amber-300 tabular-nums">
+              {vixRegime === "PANIC" ? (
+                <Flame className="w-3 h-3 text-rose-400" />
+              ) : vixRegime === "ELEVATED" ? (
+                <AlertTriangle className="w-3 h-3 text-amber-400" />
+              ) : vixRegime != null ? (
+                <ShieldCheck className="w-3 h-3 text-emerald-400" />
+              ) : null}
               <span>VIX: {currentVix?.toFixed(2) ?? "N/D"}</span>
             </span>
 
@@ -317,6 +388,7 @@ export default function VixCompareChart() {
               {TIMEFRAMES.map((tf) => (
                 <button
                   key={tf.id}
+                  type="button"
                   onClick={() => setSelectedTimeframe(tf.id)}
                   className={`px-2 py-0.5 rounded transition-colors ${
                     selectedTimeframe === tf.id ? "bg-white/[0.12] text-white font-bold" : "text-zinc-400 hover:text-zinc-200"
@@ -326,6 +398,20 @@ export default function VixCompareChart() {
                 </button>
               ))}
             </div>
+
+            {/* Botón explícito para ampliar el gráfico (sin click accidental en el área del gráfico) */}
+            <button
+              type="button"
+              aria-label="Ampliar gráfico"
+              onClick={() => {
+                setIsDropdownOpen(false);
+                setIsExpanded(true);
+              }}
+              className="w-7 h-7 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] flex items-center justify-center text-zinc-400 hover:text-white transition-colors"
+              title="Ampliar gráfico"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
 
@@ -347,41 +433,39 @@ export default function VixCompareChart() {
 
           <div className="flex items-center gap-2">
             <span className="text-zinc-600">Régimen:</span>
-            <span className={vixRegime === "PANIC" ? "text-rose-400 font-bold" : vixRegime === "ELEVATED" ? "text-amber-400 font-bold" : "text-emerald-400 font-bold"}>
-              {vixRegime === "PANIC" ? "Pánico" : vixRegime === "ELEVATED" ? "Elevada" : "Normal"}
-            </span>
+            <span className={regimeClass}>{regimeLabel}</span>
           </div>
         </div>
       </div>
 
-      {/* Modal Pantalla Completa / Expandida al pulsar sobre el gráfico */}
+      {/* Modal Pantalla Completa / Expandida */}
       {isExpanded && (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-[#080b11] p-2 sm:p-4 landscape:p-1 font-mono text-zinc-100 animate-in fade-in duration-150 overflow-hidden h-[100dvh] max-h-[100dvh]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Comparativa ampliada Índice vs CBOE VIX"
+          className="fixed inset-0 z-50 flex flex-col bg-[#080b11] p-2 sm:p-4 landscape:p-1 font-mono text-zinc-100 overflow-hidden h-[100dvh] max-h-[100dvh]"
           onClick={() => setIsExpanded(false)}
         >
           <div
             className="w-full h-full flex flex-col justify-between"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Cabecera en modo expandido */}
+            {/* Cabecera en modo expandido (mantiene selector de índice) */}
             <div className="flex items-center justify-between pb-1.5 landscape:pb-0.5 border-b border-white/[0.06] flex-wrap gap-2 shrink-0">
-              <div className="flex items-center gap-2 sm:gap-3">
-                <span className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: activeIndexInfo.color }} />
-                  {activeIndexInfo.label} vs CBOE VIX
-                </span>
-                <span className="px-2 py-0.5 rounded text-xs bg-amber-500/10 border border-amber-500/25 text-amber-300 font-bold">
+              <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+                {renderIndexDropdown(expandedDropdownRef, "vs CBOE VIX")}
+                <span className="px-2 py-0.5 rounded text-xs bg-amber-500/10 border border-amber-500/25 text-amber-300 font-bold tabular-nums">
                   VIX: {currentVix?.toFixed(2) ?? "N/D"}
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
-                {/* Selector temporal */}
                 <div className="inline-flex items-center p-0.5 rounded-lg bg-white/[0.05] border border-white/[0.08] text-xs">
                   {TIMEFRAMES.map((tf) => (
                     <button
                       key={tf.id}
+                      type="button"
                       onClick={() => setSelectedTimeframe(tf.id)}
                       className={`px-2.5 py-0.5 rounded transition-colors ${
                         selectedTimeframe === tf.id ? "bg-white/[0.15] text-white font-bold" : "text-zinc-400 hover:text-white"
@@ -393,6 +477,8 @@ export default function VixCompareChart() {
                 </div>
 
                 <button
+                  type="button"
+                  aria-label="Cerrar vista ampliada"
                   onClick={() => setIsExpanded(false)}
                   className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
                 >

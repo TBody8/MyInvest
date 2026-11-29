@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { X, Trash2, Check, AlertCircle, FileSpreadsheet, Search, Loader2, Calendar } from "lucide-react";
 import { T212Position } from "@/types/trading212";
 import { localToday } from "@/lib/revolutAccounting";
+import MotionPanel from "@/components/ui/MotionPanel";
 
 function generateUUID(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -59,10 +60,39 @@ export default function RevolutAddModal({
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const skipNextSearchRef = useRef(false);
+  const csvTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isEditing = Boolean(initialPosition);
 
-  // Sincronizar campos cuando se abre el modal o cambia la posición a editar
+  // Bloqueo de scroll, cierre con Escape y limpieza de timers al cerrar/desmontar
+  useEffect(() => {
+    if (!isOpen) {
+      if (csvTimeoutRef.current) {
+        clearTimeout(csvTimeoutRef.current);
+        csvTimeoutRef.current = null;
+      }
+      return;
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = originalOverflow;
+      if (csvTimeoutRef.current) {
+        clearTimeout(csvTimeoutRef.current);
+        csvTimeoutRef.current = null;
+      }
+    };
+  }, [isOpen, onClose]);
+
+  // Sincronizar campos cuando se abre/cierra el modal o cambia la posición a editar
   useEffect(() => {
     if (initialPosition) {
       setTicker(initialPosition.ticker || "");
@@ -79,8 +109,12 @@ export default function RevolutAddModal({
       setCurrency(null);
       setPurchaseDate(localToday());
     }
+    setSearchResults([]);
+    setShowDropdown(false);
+    setInstrumentError(null);
     setErrorMsg(null);
     setSuccessMsg(null);
+    skipNextSearchRef.current = false;
     requestId.current = generateUUID();
     submissionKey.current = "";
   }, [initialPosition, isOpen]);
@@ -118,6 +152,10 @@ export default function RevolutAddModal({
   // Búsqueda en vivo con debounce mientras escribe en el input
   useEffect(() => {
     if (isEditing || !isOpen) return;
+    if (skipNextSearchRef.current) {
+      skipNextSearchRef.current = false;
+      return;
+    }
     const term = ticker.trim();
     if (term.length < 1) {
       setSearchResults([]);
@@ -132,25 +170,31 @@ export default function RevolutAddModal({
         const res = await fetch(`/api/ticker/search?q=${encodeURIComponent(term)}`, { signal: controller.signal });
         if (res.ok) {
           const data = await res.json();
-          setSearchResults(data.results || []);
-          setShowDropdown(!companyName && (data.results || []).length > 0);
+          if (!controller.signal.aborted) {
+            setSearchResults(data.results || []);
+            setShowDropdown((data.results || []).length > 0);
+          }
         }
       } catch (err) {
-        console.warn("Error buscando ticker:", err);
+        if (!controller.signal.aborted) console.warn("Error buscando ticker:", err);
       } finally {
-        setIsSearching(false);
+        if (!controller.signal.aborted) setIsSearching(false);
       }
     }, 180);
 
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [ticker, isEditing, isOpen, companyName]);
+  }, [ticker, isEditing, isOpen]);
 
   if (!isOpen) return null;
 
-  // Seleccionar empresa del desplegable
-  const handleSelectResult = async (item: SearchItem) => {
+  // Seleccionar empresa del desplegable sin disparar una búsqueda repetida
+  const handleSelectResult = (item: SearchItem) => {
+    if (item.symbol !== ticker) {
+      skipNextSearchRef.current = true;
+    }
     setTicker(item.symbol);
     setCompanyName(item.name);
+    setSearchResults([]);
     setShowDropdown(false);
   };
 
@@ -178,7 +222,8 @@ export default function RevolutAddModal({
 
       const msg = data.message || `¡${data.importedCount} posiciones importadas con éxito!`;
       setSuccessMsg(msg);
-      setTimeout(() => {
+      if (csvTimeoutRef.current) clearTimeout(csvTimeoutRef.current);
+      csvTimeoutRef.current = setTimeout(() => {
         onSuccess();
         onClose();
       }, 1600);
@@ -263,14 +308,18 @@ export default function RevolutAddModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={isEditing ? "Editar posición Revolut" : "Añadir compra Revolut"}
-        className="w-full max-w-sm max-h-[90dvh] overflow-y-auto bg-[#0e131f] border border-white/[0.08] rounded-xl p-4 shadow-2xl animate-in zoom-in-95 duration-150"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <MotionPanel variant="modal" className="w-full max-w-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isEditing ? "Editar posición Revolut" : "Añadir compra Revolut"}
+          className="w-full max-h-[90dvh] overflow-y-auto bg-[#0e131f] border border-white/[0.08] rounded-xl p-4 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* Header con botón minimalista de líneas discontinuas para importar CSV */}
         <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06] mb-3">
           <div className="flex items-center gap-2 flex-wrap">
@@ -326,6 +375,7 @@ export default function RevolutAddModal({
                 type="text"
                 value={ticker}
                 onChange={(e) => {
+                  skipNextSearchRef.current = false;
                   setTicker(e.target.value);
                   setCompanyName("");
                   setCurrency(null);
@@ -357,7 +407,7 @@ export default function RevolutAddModal({
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold text-zinc-100">{item.symbol}</span>
                         {item.exchange && (
-                          <span className="text-[9px] text-zinc-500 px-1 py-0.2 bg-white/[0.04] rounded font-mono">
+                          <span className="text-[9px] text-zinc-500 px-1 py-0.5 bg-white/[0.04] rounded font-mono">
                             {item.exchange}
                           </span>
                         )}
@@ -455,7 +505,7 @@ export default function RevolutAddModal({
             <button
               type="submit"
               disabled={isSaving || !currency || isImportingCsv}
-              className="flex-1 py-1.5 px-3 rounded-md bg-white/[0.1] hover:bg-white/[0.16] active:scale-[0.98] text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-all disabled:opacity-50"
+              className="flex-1 py-1.5 px-3 rounded-md bg-white/[0.1] hover:bg-white/[0.16] active:scale-[0.98] text-white text-xs font-medium flex items-center justify-center gap-1.5 transition-[background-color,transform,opacity] disabled:opacity-50"
             >
               {isSaving ? (
                 <span>Guardando...</span>
@@ -468,7 +518,8 @@ export default function RevolutAddModal({
             </button>
           </div>
         </form>
-      </div>
+        </div>
+      </MotionPanel>
     </div>
   );
 }

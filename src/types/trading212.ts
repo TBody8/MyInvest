@@ -59,6 +59,7 @@ export interface T212Transaction {
   type: 'DEPOSIT' | 'WITHDRAW' | 'INTEREST' | string;
   amount: number;
   currency: string;
+  broker?: 'T212' | 'REVOLUT';
 }
 
 // Historical Chart Point
@@ -137,6 +138,7 @@ export interface DashboardData {
   tradeActivity?: ChartEvent[];
   tradeActivityNotice?: string;
   isDemoData: boolean;
+  revolutHasCashFlows?: boolean;
   lastUpdated: string;
   broker: BrokerFilter;
   eurUsdRate?: number;

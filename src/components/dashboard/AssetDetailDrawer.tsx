@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { X, Target, Calendar, Minimize2 } from "lucide-react";
 import { T212Position } from "@/types/trading212";
 import { formatEur, formatPct, formatUsd, cleanTicker } from "@/lib/utils";
+import MotionPanel from "@/components/ui/MotionPanel";
 import InteractiveTradingViewChart, { CandleData } from "./InteractiveTradingViewChart";
 
 interface AssetDetailDrawerProps {
@@ -26,16 +27,33 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
   const rawTicker = position?.ticker || "";
   const ticker = cleanTicker(rawTicker);
 
-  // Bloquear el scroll de la web de fondo cuando el gráfico se expande
+  // Resetear estado interno al cambiar de activo o cerrar
   useEffect(() => {
-    if (position && (isExpanded || marketOnly)) {
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
-      return () => {
-        document.body.style.overflow = originalOverflow;
-      };
-    }
-  }, [isExpanded, marketOnly, position]);
+    setTimeframe("1M");
+    setChartMode("candles");
+    setIsExpanded(false);
+  }, [position?.ticker]);
+
+  // Bloquear scroll de fondo y cerrar con Escape mientras el drawer esté abierto
+  useEffect(() => {
+    if (!position) return;
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (isExpanded && !marketOnly) {
+          setIsExpanded(false);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = originalOverflow;
+    };
+  }, [position, isExpanded, marketOnly, onClose]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["asset-details", ticker, timeframe],
@@ -94,10 +112,16 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
     range52Pct = Math.max(0, Math.min(100, Math.round(((currentAssetPrice - low52) / (high52 - low52)) * 100)));
   }
 
+  const dailyChangePct = position.dailyChangePct ?? 0;
+  const isDailyPos = dailyChangePct >= 0;
+
   // 1. MODO EXPANDIDO / PANTALLA COMPLETA TRADINGVIEW
   if (isExpanded || marketOnly) {
     return (
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Gráfico expandido de ${ticker}`}
         className="fixed inset-0 z-50 flex flex-col bg-[#070a10] p-2 sm:p-4 landscape:p-1 font-mono text-zinc-100 select-none overflow-hidden h-[100dvh] max-h-[100dvh]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -110,11 +134,11 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
             </span>
             <span
               className={`text-[11px] font-bold tabular-nums ${
-                position.dailyChangePct && position.dailyChangePct >= 0 ? "text-emerald-400" : "text-rose-400"
+                isDailyPos ? "text-emerald-400" : "text-rose-400"
               }`}
             >
-              {position.dailyChangePct && position.dailyChangePct >= 0 ? "+" : ""}
-              {position.dailyChangePct ? position.dailyChangePct.toFixed(2) : "0.00"}% hoy
+              {isDailyPos ? "+" : ""}
+              {dailyChangePct.toFixed(2)}% hoy
             </span>
           </div>
 
@@ -156,9 +180,11 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
 
             {/* Minimizar */}
             <button
+              type="button"
               onClick={() => marketOnly ? onClose() : setIsExpanded(false)}
               className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white transition-colors"
               title={marketOnly ? "Cerrar gráfico" : "Volver a la ficha reducida"}
+              aria-label={marketOnly ? "Cerrar gráfico" : "Minimizar gráfico"}
             >
               <Minimize2 className="w-3.5 h-3.5" />
             </button>
@@ -195,13 +221,17 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
   // 2. MODO RESUMIDO DE FICHA TÉCNICA (DRAWER ESTÁNDAR)
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm"
       onClick={onClose}
     >
-      <div
-        className="w-full max-w-lg bg-[#0e131f] border border-white/[0.1] rounded-2xl p-4 sm:p-5 shadow-2xl overflow-y-auto max-h-[92vh] font-mono text-xs text-zinc-100 space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <MotionPanel variant="sheet" className="w-full max-w-lg">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Detalle de ${ticker}`}
+          className="w-full bg-[#0e131f] border border-white/[0.1] rounded-2xl p-4 sm:p-5 shadow-2xl overflow-y-auto max-h-[92vh] font-mono text-xs text-zinc-100 space-y-4"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* Header de la Ficha Técnica */}
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.06]">
           <div>
@@ -226,13 +256,15 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
             <div className="text-base sm:text-lg font-bold tabular-nums text-white">
               {formatAssetPrice(currentAssetPrice)}
             </div>
-            <div className={`text-[11px] tabular-nums font-bold ${position.dailyChangePct && position.dailyChangePct >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-              {position.dailyChangePct && position.dailyChangePct >= 0 ? "+" : ""}{position.dailyChangePct ? position.dailyChangePct.toFixed(2) : "0.00"}% hoy
+            <div className={`text-[11px] tabular-nums font-bold ${isDailyPos ? "text-emerald-400" : "text-rose-400"}`}>
+              {isDailyPos ? "+" : ""}{dailyChangePct.toFixed(2)}% hoy
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Cerrar detalle del activo"
             className="w-7 h-7 -mr-1 -mt-1 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors"
           >
             <X className="w-4 h-4" />
@@ -308,12 +340,8 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
           </div>
         </div>
 
-        {/* Gráfico Profesional Interactivo TradingView (Click para expandir) */}
-        <div
-          className="w-full relative cursor-pointer group"
-          onClick={() => setIsExpanded(true)}
-          title="Haz clic para abrir el gráfico en modo expandido TradingView"
-        >
+        {/* Gráfico Profesional Interactivo TradingView (Botón explícito para expandir) */}
+        <div className="w-full relative group">
           {isLoading ? (
             <div className="h-[220px] sm:h-[260px] flex items-center justify-center text-xs text-zinc-500 animate-pulse font-mono border border-white/[0.04] rounded-xl bg-[#070a10]">
               Descargando cotizaciones OHLC de {ticker}...
@@ -421,7 +449,8 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
             </div>
           )}
         </div>
-      </div>
+        </div>
+      </MotionPanel>
     </div>
   );
 }

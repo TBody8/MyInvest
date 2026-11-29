@@ -4,9 +4,9 @@
   "description": "Dashboard de analíticas y beneficio real de mis inversiones en Trading 212",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#090d16",
-  "theme_color": "#090d16",
-  "orientation": "portrait-primary",
+  "background_color": "#080b11",
+  "theme_color": "#080b11",
+  "orientation": "any",
   "scope": "/",
   "icons": [
     {

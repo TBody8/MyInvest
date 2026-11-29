@@ -1,6 +1,31 @@
 import prisma from "@/lib/db";
 import { fetchMultipleQuotes, fetchNativeQuote, getEurConversionRate } from "@/lib/quotes";
-import { T212Position, Timeframe, ChartPoint, DashboardData } from "@/types/trading212";
+import { T212Position, T212Transaction, Timeframe, ChartPoint, DashboardData } from "@/types/trading212";
+import type { ImportedCashFlow } from "@/lib/revolutCsv";
+
+export const REVOLUT_CASH_FLOWS_KEY = "revolut-cash-flows-v1";
+
+export async function getRevolutCashFlows(): Promise<T212Transaction[]> {
+  const row = await prisma.appSetting.findUnique({ where: { key: REVOLUT_CASH_FLOWS_KEY } });
+  if (!row) return [];
+  try {
+    const parsed = JSON.parse(row.value);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as ImportedCashFlow[])
+      .filter(f => f && typeof f.id === "string" && typeof f.dateTime === "string" && Number.isFinite(f.amountEur))
+      .map(f => ({
+        id: f.id,
+        dateTime: f.dateTime,
+        type: f.type,
+        amount: f.amountEur,
+        currency: f.currency || "EUR",
+        broker: "REVOLUT" as const,
+      }))
+      .sort((a, b) => Date.parse(b.dateTime) - Date.parse(a.dateTime));
+  } catch {
+    return [];
+  }
+}
 import { getRealMarketCandles, getRollingTradingDays, CandleItem } from "@/lib/marketHistory";
 import { addPurchase, datedTradesFromLedger, DatedRevolutTrade, readLedger, PurchaseInput, PurchaseValidationError, validatePurchase } from "./revolutAccounting";
 import { formatEur } from "@/lib/utils";

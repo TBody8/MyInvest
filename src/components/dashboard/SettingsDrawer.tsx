@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { X, Camera, Check, Server, Clock, KeyRound, Wallet, LogOut } from "lucide-react";
+import MotionPanel from "@/components/ui/MotionPanel";
 
 interface SettingsDrawerProps {
   isOpen: boolean;
@@ -21,6 +22,36 @@ export default function SettingsDrawer({
   const [isTakingSnapshot, setIsTakingSnapshot] = useState(false);
   const [snapshotSuccess, setSnapshotSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const snapshotTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Bloqueo de scroll, tecla Escape y limpieza de estado/timers al cerrar o desmontar
+  useEffect(() => {
+    if (!isOpen) {
+      setErrorMsg(null);
+      setSnapshotSuccess(false);
+      if (snapshotTimeoutRef.current) {
+        clearTimeout(snapshotTimeoutRef.current);
+        snapshotTimeoutRef.current = null;
+      }
+      return;
+    }
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = originalOverflow;
+      if (snapshotTimeoutRef.current) {
+        clearTimeout(snapshotTimeoutRef.current);
+        snapshotTimeoutRef.current = null;
+      }
+    };
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -39,7 +70,8 @@ export default function SettingsDrawer({
 
       setSnapshotSuccess(true);
       onSnapshotTaken();
-      setTimeout(() => setSnapshotSuccess(false), 2500);
+      if (snapshotTimeoutRef.current) clearTimeout(snapshotTimeoutRef.current);
+      snapshotTimeoutRef.current = setTimeout(() => setSnapshotSuccess(false), 2500);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : "Error inesperado");
     } finally {
@@ -58,26 +90,35 @@ export default function SettingsDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150">
-      <div
-        className="w-full sm:max-w-md bg-[#0e131f] border border-white/[0.08] rounded-t-xl sm:rounded-xl p-4 shadow-2xl max-h-[85vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06] mb-3">
-          <div className="flex items-center gap-2">
-            <Server className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="text-xs font-semibold text-zinc-100">
-              Ajustes & Sincronización
-            </span>
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <MotionPanel variant="sheet" className="w-full sm:max-w-md">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ajustes y sincronización"
+          className="w-full bg-[#0e131f] border border-white/[0.08] rounded-t-xl sm:rounded-xl p-4 shadow-2xl max-h-[85vh] overflow-y-auto"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06] mb-3">
+            <div className="flex items-center gap-2">
+              <Server className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-xs font-semibold text-zinc-100">
+                Ajustes & Sincronización
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar ajustes"
+              className="w-7 h-7 rounded-md flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            className="w-7 h-7 rounded-md flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/[0.05] transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
 
         {/* Contenido */}
         <div className="space-y-3 text-xs font-mono">
@@ -117,9 +158,10 @@ export default function SettingsDrawer({
             </div>
 
             <button
+              type="button"
               onClick={handleTakeSnapshot}
               disabled={isTakingSnapshot}
-              className="w-full py-2 px-3 rounded-md bg-white/[0.08] hover:bg-white/[0.14] active:scale-[0.98] text-zinc-100 text-xs font-medium flex items-center justify-center gap-1.5 transition-all disabled:opacity-50"
+              className="w-full py-2 px-3 rounded-md bg-white/[0.08] hover:bg-white/[0.14] active:scale-[0.98] text-zinc-100 text-xs font-medium flex items-center justify-center gap-1.5 transition-[background-color,transform,opacity] disabled:opacity-50"
             >
               {isTakingSnapshot ? (
                 <span>Guardando...</span>
@@ -166,12 +208,14 @@ export default function SettingsDrawer({
         </div>
 
         <button
+          type="button"
           onClick={onClose}
           className="w-full mt-3 py-2 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 text-xs font-mono transition-colors"
         >
           Cerrar
         </button>
-      </div>
+        </div>
+      </MotionPanel>
     </div>
   );
 }

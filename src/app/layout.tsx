@@ -19,11 +19,9 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#090d16",
+  themeColor: "#080b11",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover",
 };
 
@@ -33,8 +31,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="es" className="dark overflow-x-hidden" suppressHydrationWarning>
-      <body className="min-h-screen bg-[#090d16] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200 overflow-x-hidden" suppressHydrationWarning>
+    <html lang="es" className="dark overflow-x-clip" suppressHydrationWarning>
+      <body className="min-h-screen bg-[#080b11] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200 overflow-x-clip" suppressHydrationWarning>
         <Providers>
           <PwaRegister />
           {children}

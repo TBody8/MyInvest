@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import dynamic from "next/dynamic";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
 import KpiHeader from "@/components/dashboard/KpiHeader";
@@ -12,19 +13,45 @@ import MonthlyHeatmap from "@/components/dashboard/MonthlyHeatmap";
 import TransactionHistory from "@/components/dashboard/TransactionHistory";
 import TradeActivity from "@/components/dashboard/TradeActivity";
 import SettingsDrawer from "@/components/dashboard/SettingsDrawer";
-import RevolutAddModal from "@/components/RevolutAddModal";
 import UnpricedPositions from "@/components/UnpricedPositions";
-import MacroRadarView from "@/components/macro/MacroRadarView";
-import AssetDetailDrawer from "@/components/dashboard/AssetDetailDrawer";
 import SueloIndicatorBar from "@/components/dashboard/SueloIndicatorBar";
-import PortfolioMapTab from "@/components/map/PortfolioMapTab";
-import FundamentalsView from "@/components/fundamentals/FundamentalsView";
-import RebalanceDrawer from "@/components/dashboard/RebalanceDrawer";
-import MoneyPlanView from "@/components/dashboard/MoneyPlanView";
+import MotionPanel from "@/components/ui/MotionPanel";
 import { DashboardData, BrokerFilter, T212Position, Timeframe } from "@/types/trading212";
-import { cleanTicker } from "@/lib/utils";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { fetchDashboardData } from "@/lib/dashboardClient";
+
+const TabSkeleton = () => (
+  <div className="space-y-3 pt-3">
+    <div className="h-24 bg-white/[0.02] rounded-xl animate-pulse" />
+    <div className="h-56 bg-white/[0.02] rounded-xl animate-pulse" />
+  </div>
+);
+
+const PortfolioMapTab = dynamic(() => import("@/components/map/PortfolioMapTab"), {
+  ssr: false,
+  loading: TabSkeleton,
+});
+const MacroRadarView = dynamic(() => import("@/components/macro/MacroRadarView"), {
+  ssr: false,
+  loading: TabSkeleton,
+});
+const FundamentalsView = dynamic(() => import("@/components/fundamentals/FundamentalsView"), {
+  ssr: false,
+  loading: TabSkeleton,
+});
+const MoneyPlanView = dynamic(() => import("@/components/dashboard/MoneyPlanView"), {
+  ssr: false,
+  loading: TabSkeleton,
+});
+const RebalanceDrawer = dynamic(() => import("@/components/dashboard/RebalanceDrawer"), {
+  ssr: false,
+});
+const AssetDetailDrawer = dynamic(() => import("@/components/dashboard/AssetDetailDrawer"), {
+  ssr: false,
+});
+const RevolutAddModal = dynamic(() => import("@/components/RevolutAddModal"), {
+  ssr: false,
+});
 
 export default function DashboardPage() {
   const [currentBroker, setCurrentBroker] = useState<BrokerFilter>("all");
@@ -71,32 +98,22 @@ export default function DashboardPage() {
   });
 
   const queryClient = useQueryClient();
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Precarga automática en segundo plano de todos los gráficos de activos para apertura instantánea (0ms)
   useEffect(() => {
-    if (data?.positions && data.positions.length > 0) {
-      data.positions.forEach((pos) => {
-        const ticker = cleanTicker(pos.ticker);
-        queryClient.prefetchQuery({
-          queryKey: ["asset-details", ticker, "1M"],
-          queryFn: async () => {
-            const res = await fetch(`/api/asset/details?ticker=${encodeURIComponent(ticker)}&timeframe=1M`);
-            if (!res.ok) return null;
-            return res.json();
-          },
-          staleTime: 60 * 1000,
-        });
-      });
-    }
-  }, [data?.positions, queryClient]);
+    return () => {
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    };
+  }, []);
 
   const handleManualRefresh = async () => {
     setIsForceFetching(true);
     try {
-      await fetchDashboardData(currentBroker, true);
-      await refetch();
+      const fresh = await fetchDashboardData(currentBroker, true);
+      queryClient.setQueryData(["portfolio-dashboard", currentBroker], fresh);
       setIsRefreshedRecently(true);
-      setTimeout(() => setIsRefreshedRecently(false), 2500);
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = setTimeout(() => setIsRefreshedRecently(false), 2500);
     } catch (err) {
       console.warn("Error en refresco:", err);
     } finally {
@@ -105,7 +122,7 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#080b11] text-zinc-100 flex flex-col font-sans overflow-x-hidden">
+    <div className="min-h-screen bg-[#080b11] text-zinc-100 flex flex-col font-sans overflow-x-clip">
       {/* Header Fijo con Selector de Carteras y Switcher Macro & Radar */}
       <Header
         currentBroker={currentBroker}
@@ -128,7 +145,7 @@ export default function DashboardPage() {
       />
 
       {/* Contenido Principal */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-3 pb-10 space-y-3 sm:space-y-4 overflow-x-hidden">
+      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-3 pb-10 space-y-3 sm:space-y-4 overflow-x-clip">
         {/* Skeleton de carga minimalista */}
         {activeMainTab === "portfolio" && isLoading && (
           <div className="space-y-4 pt-3">
@@ -159,106 +176,126 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Vista Alternativa 1: Macro & Radar */}
+        {/* Posiciones sin precio */}
         {activeMainTab !== "plan" && data && <UnpricedPositions positions={data.unpricedPositions || []} onResolved={() => {
           queryClient.invalidateQueries({ queryKey: ["portfolio-dashboard"] });
           queryClient.invalidateQueries({ queryKey: ["asset-details"] });
           queryClient.invalidateQueries({ queryKey: ["fundamentals-data"] });
         }} />}
-        {activeMainTab === "macro" && (
-          <MacroRadarView
-            currentBroker={currentBroker}
-            onSelectStock={(ticker) => {
-              setSelectedFundamentalTicker(ticker);
-              setActiveMainTab("fundamentals");
-            }}
-          />
-        )}
 
-        {/* Vista Alternativa 2: Mapa de Cartera (Criterio Fitintrade) */}
-        {activeMainTab === "map" && data && (
-          <PortfolioMapTab
-            positions={data.positions ?? []}
-            totalInvested={data.accountSummary?.totalInvested ?? 0}
-            currentBroker={currentBroker}
-            onSelectAsset={(pos) => setSelectedAssetForDetails(pos)}
-          />
-        )}
-
-        {/* Vista Alternativa 3: Fundamentales (Buscador, Historia + Previsión Consenso, Márgenes, Caja, Balance) */}
-        {activeMainTab === "fundamentals" && (
-          <FundamentalsView
-            initialTicker={selectedFundamentalTicker}
-            portfolioPositions={data?.positions || []}
-          />
-        )}
-        {activeMainTab === "plan" && <MoneyPlanView onBack={() => setActiveMainTab("portfolio")} />}
-
-        {/* Dashboard Mi Cartera: Datos Renderizados */}
-        {activeMainTab === "portfolio" && data && (
-          <>
-            {/* 1. Héroe Tipográfico: Beneficio Real de la cartera activa */}
-            <KpiHeader
-              summary={data.accountSummary}
-              profitLabel={currentBroker === "t212" ? "Beneficio desde aportaciones" : currentBroker === "revolut" ? "P/L de posiciones abiertas" : "Resultado parcial de cartera"}
-              investedLabel={currentBroker === "revolut" ? "Coste de posiciones abiertas" : currentBroker === "all" ? "Aportacion Total" : "Aportaciones netas"}
-            />
-
-            {/* 2. Gráfico con Dropdown de Vistas + Selector Temporal Debajo */}
-            <ProfitChart
-              data={data.chartData}
-              currentProfit={data.accountSummary?.realProfit ?? 0}
+        <MotionPanel key={activeMainTab} variant="tab" className="space-y-3 sm:space-y-4">
+          {/* Vista Alternativa 1: Macro & Radar */}
+          {activeMainTab === "macro" && (
+            <MacroRadarView
               currentBroker={currentBroker}
-              selectedTimeframe={chartTimeframe}
-              onTimeframeChange={setChartTimeframe}
-            />
-
-            {/* 3. Métricas Secundarias en Fila Dividida (TWR, vs S&P, Concentración, Diversificación) */}
-            <SecondaryMetrics metrics={data.metrics} />
-
-            {/* 4. Distribución de Cartera */}
-            <PortfolioDonut
-              positions={data.positions ?? []}
-              totalValue={data.accountSummary?.totalValue ?? 0}
-            />
-
-            {/* Micro-Barra de Diagnóstico de Suelo (Criterio Fitintrade) */}
-            <SueloIndicatorBar
-              positions={data.positions ?? []}
-              onOpenMap={() => setActiveMainTab("map")}
-            />
-
-            {/* 5. Tabla de Posiciones con indicador de broker, edición y apertura de ficha técnica */}
-            <PositionsTable
-              positions={data.positions ?? []}
-              currentBroker={currentBroker}
-              eurUsdRate={data.eurUsdRate}
-              onSelectPosition={(pos) => setSelectedAssetForDetails(pos)}
-              onOpenRebalance={() => setIsRebalanceOpen(true)}
-              onEditPosition={(pos) => {
-                setEditingRevolutPosition(pos);
-                setIsRevolutModalOpen(true);
+              onSelectStock={(ticker) => {
+                setSelectedFundamentalTicker(ticker);
+                setActiveMainTab("fundamentals");
               }}
             />
+          )}
 
-            {/* 6. Heatmap de Rendimiento Mensual */}
-            <MonthlyHeatmap heatmapData={data.heatmap ?? []} estimated={data.heatmapEstimated} />
+          {/* Vista Alternativa 2: Mapa de Cartera (Criterio Fitintrade) */}
+          {activeMainTab === "map" && data && (
+            <PortfolioMapTab
+              positions={data.positions ?? []}
+              totalInvested={data.accountSummary?.totalInvested ?? 0}
+              currentBroker={currentBroker}
+              onSelectAsset={(pos) => setSelectedAssetForDetails(pos)}
+            />
+          )}
 
-            <TradeActivity events={data.tradeActivity} notice={data.tradeActivityNotice} />
+          {/* Vista Alternativa 3: Fundamentales (Buscador, Historia + Previsión Consenso, Márgenes, Caja, Balance) */}
+          {activeMainTab === "fundamentals" && (
+            <FundamentalsView
+              initialTicker={selectedFundamentalTicker}
+              portfolioPositions={data?.positions || []}
+            />
+          )}
 
-            {/* Movimientos de efectivo de Trading 212, separados de las órdenes */}
-            {currentBroker !== "revolut" && (
+          {/* Vista Alternativa 4: Plan de dinero */}
+          {activeMainTab === "plan" && <MoneyPlanView onBack={() => setActiveMainTab("portfolio")} />}
+
+          {/* Dashboard Mi Cartera: Datos Renderizados */}
+          {activeMainTab === "portfolio" && data && (
+            <>
+              {/* 1. Héroe Tipográfico: Beneficio Real de la cartera activa */}
+              <KpiHeader
+                summary={data.accountSummary}
+                profitLabel={
+                  currentBroker === "t212" || (currentBroker === "revolut" && data.revolutHasCashFlows)
+                    ? "Beneficio desde aportaciones"
+                    : currentBroker === "revolut"
+                      ? "P/L de posiciones abiertas"
+                      : data.revolutHasCashFlows
+                        ? "Beneficio desde aportaciones"
+                        : "Resultado parcial de cartera"
+                }
+                investedLabel={
+                  currentBroker === "revolut" && !data.revolutHasCashFlows
+                    ? "Coste de posiciones abiertas"
+                    : currentBroker === "all"
+                      ? "Aportación Total"
+                      : "Aportaciones netas"
+                }
+              />
+
+              {/* 2. Gráfico con Dropdown de Vistas + Selector Temporal Debajo */}
+              <ProfitChart
+                data={data.chartData}
+                currentProfit={data.accountSummary?.realProfit ?? 0}
+                currentBroker={currentBroker}
+                selectedTimeframe={chartTimeframe}
+                onTimeframeChange={setChartTimeframe}
+              />
+
+              {/* 3. Métricas Secundarias en Fila Dividida (TWR, vs S&P, Concentración, Diversificación) */}
+              <SecondaryMetrics metrics={data.metrics} />
+
+              {/* 4. Distribución de Cartera */}
+              <PortfolioDonut
+                positions={data.positions ?? []}
+                totalValue={data.accountSummary?.totalValue ?? 0}
+              />
+
+              {/* Micro-Barra de Diagnóstico de Suelo (Criterio Fitintrade) */}
+              <SueloIndicatorBar
+                positions={data.positions ?? []}
+                onOpenMap={() => setActiveMainTab("map")}
+              />
+
+              {/* 5. Tabla de Posiciones con indicador de broker, edición y apertura de ficha técnica */}
+              <PositionsTable
+                positions={data.positions ?? []}
+                currentBroker={currentBroker}
+                eurUsdRate={data.eurUsdRate}
+                onSelectPosition={(pos) => setSelectedAssetForDetails(pos)}
+                onOpenRebalance={() => setIsRebalanceOpen(true)}
+                onEditPosition={(pos) => {
+                  setEditingRevolutPosition(pos);
+                  setIsRevolutModalOpen(true);
+                }}
+              />
+
+              {/* 6. Heatmap de Rendimiento Mensual */}
+              <MonthlyHeatmap heatmapData={data.heatmap ?? []} estimated={data.heatmapEstimated} />
+
+              <TradeActivity events={data.tradeActivity} notice={data.tradeActivityNotice} />
+
+              {/* Movimientos de efectivo (depósitos, retiradas e intereses), separados de las órdenes */}
               <TransactionHistory transactions={data.transactions ?? []} />
-            )}
-          </>
-        )}
+            </>
+          )}
+        </MotionPanel>
       </main>
 
       {/* Ficha Técnica Profesional con Velas Japonesas y Fundamentales */}
-      <AssetDetailDrawer
-        position={selectedAssetForDetails}
-        onClose={() => setSelectedAssetForDetails(null)}
-      />
+      {selectedAssetForDetails && (
+        <AssetDetailDrawer
+          position={selectedAssetForDetails}
+          onClose={() => setSelectedAssetForDetails(null)}
+        />
+      )}
 
       {/* Drawer de Ajustes y Snapshot */}
       <SettingsDrawer
@@ -273,22 +310,26 @@ export default function DashboardPage() {
       />
 
       {/* Modal para Añadir/Editar Acciones de Revolut */}
-      <RevolutAddModal
-        isOpen={isRevolutModalOpen}
-        onClose={() => {
-          setIsRevolutModalOpen(false);
-          setEditingRevolutPosition(null);
-        }}
-        onSuccess={() => refetch()}
-        initialPosition={editingRevolutPosition}
-      />
+      {isRevolutModalOpen && (
+        <RevolutAddModal
+          isOpen={isRevolutModalOpen}
+          onClose={() => {
+            setIsRevolutModalOpen(false);
+            setEditingRevolutPosition(null);
+          }}
+          onSuccess={() => refetch()}
+          initialPosition={editingRevolutPosition}
+        />
+      )}
 
       {/* Drawer de Rebalanceo Inteligente */}
-      <RebalanceDrawer
-        isOpen={isRebalanceOpen}
-        onClose={() => setIsRebalanceOpen(false)}
-        positions={data?.positions ?? []}
-      />
+      {isRebalanceOpen && (
+        <RebalanceDrawer
+          isOpen={isRebalanceOpen}
+          onClose={() => setIsRebalanceOpen(false)}
+          positions={data?.positions ?? []}
+        />
+      )}
     </div>
   );
 }

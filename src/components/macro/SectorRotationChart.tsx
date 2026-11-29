@@ -1,10 +1,14 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Layers, LayoutGrid, BarChart2, ArrowRight } from "lucide-react";
+import gsap from "gsap";
+import { useGSAP } from "@gsap/react";
+import { Layers, ArrowRight, RefreshCw, AlertCircle } from "lucide-react";
 import { SectorItem } from "@/app/api/macro/sectors/route";
 import SectorDetailModal from "./SectorDetailModal";
+
+gsap.registerPlugin(useGSAP);
 
 const SECTOR_SHORT_NAMES: Record<string, string> = {
   XLK: "Tech",
@@ -34,8 +38,9 @@ export default function SectorRotationChart({
   const [selectedSector, setSelectedSector] = useState<SectorItem | null>(null);
   const [viewType, setViewType] = useState<ViewType>("quadrants");
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const svgRef = useRef<SVGSVGElement>(null);
 
-  const { data: sectors = [], isLoading } = useQuery<SectorItem[]>({
+  const { data: sectors = [], isLoading, isError, refetch } = useQuery<SectorItem[]>({
     queryKey: ["macro-sector-rotation-data"],
     queryFn: async () => {
       const res = await fetch("/api/macro/sectors");
@@ -50,7 +55,7 @@ export default function SectorRotationChart({
     return [...sectors].sort((a, b) => b.monthReturn - a.monthReturn);
   }, [sectors]);
 
-  // Cálculo de coordenadas 2D con algoritmo de repelencia anti-colisión y expansión de borde a borde
+  // Cálculo de coordenadas 2D con algoritmo de repelencia anti-colisión y ejes acotados al viewBox
   const { nodes, zeroX, zeroY } = useMemo(() => {
     if (sectors.length === 0) {
       return { nodes: [], zeroX: 230, zeroY: 120 };
@@ -64,9 +69,8 @@ export default function SectorRotationChart({
     const rawMinY = Math.min(...weekVals);
     const rawMaxY = Math.max(...weekVals);
 
-    // Padding mínimo del 5% para que las burbujas ocupen los 4 extremos sin cortarse
-    const padX = Math.max(1.2, (rawMaxX - rawMinX) * 0.05);
-    const padY = Math.max(0.8, (rawMaxY - rawMinY) * 0.06);
+    const padX = Math.max(1.2, (rawMaxX - rawMinX) * 0.08);
+    const padY = Math.max(0.8, (rawMaxY - rawMinY) * 0.08);
 
     const effMinX = Math.floor(rawMinX - padX);
     const effMaxX = Math.ceil(rawMaxX + padX);
@@ -75,10 +79,10 @@ export default function SectorRotationChart({
 
     const width = 460;
     const height = 240;
-    const plotLeft = 20;
-    const plotRight = width - 20;
-    const plotTop = 10;
-    const plotBottom = height - 12;
+    const plotLeft = 22;
+    const plotRight = width - 22;
+    const plotTop = 14;
+    const plotBottom = height - 14;
 
     const calcX = (mVal: number) => {
       const span = effMaxX - effMinX || 1;
@@ -92,8 +96,7 @@ export default function SectorRotationChart({
       return plotBottom - frac * (plotBottom - plotTop);
     };
 
-    // Nodos con radio ampliado a 18.5px para mayor presencia física y legibilidad
-    const r = 18.5;
+    const r = 19;
     const layoutNodes = sectors.map((sec) => ({
       sec,
       x: calcX(sec.monthReturn),
@@ -101,8 +104,8 @@ export default function SectorRotationChart({
       r,
     }));
 
-    // Relajación iterativa anti-colisión
-    for (let iter = 0; iter < 18; iter++) {
+    // Relajación iterativa reforzada para evitar solapamientos en cuadrantes densos
+    for (let iter = 0; iter < 40; iter++) {
       for (let i = 0; i < layoutNodes.length; i++) {
         for (let j = i + 1; j < layoutNodes.length; j++) {
           const a = layoutNodes[i];
@@ -110,7 +113,7 @@ export default function SectorRotationChart({
           let dx = b.x - a.x;
           let dy = b.y - a.y;
           let dist = Math.hypot(dx, dy);
-          const minDist = a.r + b.r + 3.5;
+          const minDist = a.r + b.r + 5;
 
           if (dist < minDist) {
             if (dist === 0) {
@@ -127,7 +130,6 @@ export default function SectorRotationChart({
             b.x += nx * overlap;
             b.y += ny * overlap;
 
-            // Clamping dentro del área visible expandida
             a.x = Math.max(plotLeft + a.r, Math.min(plotRight - a.r, a.x));
             a.y = Math.max(plotTop + a.r, Math.min(plotBottom - a.r, a.y));
             b.x = Math.max(plotLeft + b.r, Math.min(plotRight - b.r, b.x));
@@ -137,14 +139,44 @@ export default function SectorRotationChart({
       }
     }
 
+    // Acotar ejes cero dentro del viewBox para que líneas y etiquetas nunca se salgan
+    const clampedZeroX = Math.max(plotLeft + 4, Math.min(plotRight - 4, calcX(0)));
+    const clampedZeroY = Math.max(plotTop + 14, Math.min(plotBottom - 8, calcY(0)));
+
     return {
       nodes: layoutNodes,
-      zeroX: calcX(0),
-      zeroY: calcY(0),
+      zeroX: clampedZeroX,
+      zeroY: clampedZeroY,
     };
   }, [sectors]);
 
+  // Stagger ligero GSAP al montar burbujas en vista Cuadrantes
+  useGSAP(
+    () => {
+      if (viewType !== "quadrants" || nodes.length === 0 || !svgRef.current) return;
+      const reduced =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduced) return;
+
+      const bubbles = svgRef.current.querySelectorAll(".sector-bubble");
+      if (!bubbles.length) return;
+      gsap.from(bubbles, {
+        opacity: 0,
+        scale: 0.85,
+        transformOrigin: "center center",
+        duration: 0.35,
+        stagger: 0.025,
+        ease: "power2.out",
+        clearProps: "transform,opacity",
+      });
+    },
+    { dependencies: [viewType, nodes.length], scope: svgRef }
+  );
+
   const activeSector = selectedSector || (sectors.length > 0 ? sectors[0] : null);
+  const yAxisLabelAnchor = zeroX > 360 ? "end" : "start";
+  const yAxisLabelX = zeroX > 360 ? zeroX - 4 : zeroX + 4;
 
   return (
     <div className="h-full border border-white/[0.06] rounded-xl bg-[#080b11]/80 p-3 sm:p-4 font-mono text-zinc-100 flex flex-col justify-between select-none relative">
@@ -152,13 +184,13 @@ export default function SectorRotationChart({
       <div className="flex items-center justify-between pb-2 border-b border-white/[0.04] flex-wrap gap-2">
         <div className="flex items-center gap-1.5 text-zinc-300 text-xs uppercase tracking-wider font-bold">
           <Layers className="w-3.5 h-3.5 text-sky-400" />
-          <span>Rotación Sectorial S&P 500</span>
+          <span>Rotación Sectorial S&amp;P 500</span>
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Conmutador Cuadrantes vs Ranking */}
           <div className="inline-flex items-center p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[10px]">
             <button
+              type="button"
               onClick={() => setViewType("quadrants")}
               className={`px-2 py-0.5 rounded transition-colors ${
                 viewType === "quadrants"
@@ -169,6 +201,7 @@ export default function SectorRotationChart({
               Cuadrantes
             </button>
             <button
+              type="button"
               onClick={() => setViewType("ranking")}
               className={`px-2 py-0.5 rounded transition-colors ${
                 viewType === "ranking"
@@ -184,8 +217,8 @@ export default function SectorRotationChart({
 
       {/* 2. Barra HUD Fija de Inspección (Clickable para abrir desglose de componentes) */}
       <div
-        onClick={() => setIsDetailModalOpen(true)}
-        className="h-7 px-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.05] hover:border-sky-500/30 flex items-center justify-between text-[10px] sm:text-[11px] my-1.5 whitespace-nowrap overflow-hidden cursor-pointer transition-all group"
+        onClick={() => activeSector && setIsDetailModalOpen(true)}
+        className="h-7 px-2.5 rounded-lg bg-white/[0.02] hover:bg-white/[0.06] border border-white/[0.05] hover:border-sky-500/30 flex items-center justify-between text-[10px] sm:text-[11px] my-1.5 whitespace-nowrap overflow-hidden cursor-pointer transition-colors group"
         title="Toca para ver las principales acciones y ETFs que componen este sector"
       >
         {activeSector ? (
@@ -219,41 +252,56 @@ export default function SectorRotationChart({
         )}
       </div>
 
-      {/* 3. VISTA A: CUADRANTES 2D CON EXPANSIÓN DE BORDE A BORDE */}
-      {viewType === "quadrants" ? (
+      {/* 3. CONTENIDO: ERROR / CARGANDO / CUADRANTES / RANKING */}
+      {isError ? (
+        <div className="w-full h-[265px] sm:h-[285px] flex flex-col items-center justify-center text-center gap-2.5 my-0.5">
+          <AlertCircle className="w-5 h-5 text-rose-400" />
+          <p className="text-xs text-zinc-400 font-sans">
+            No se pudieron cargar los flujos sectoriales del S&amp;P 500.
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs text-zinc-200 transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Reintentar</span>
+          </button>
+        </div>
+      ) : viewType === "quadrants" ? (
         <div className="w-full h-[265px] sm:h-[285px] relative my-0.5 flex items-center justify-center overflow-hidden">
           {isLoading ? (
             <div className="h-full flex items-center justify-center text-xs text-zinc-500 animate-pulse font-mono">
               Sincronizando flujos de los 11 sectores...
             </div>
           ) : (
-            <svg className="w-full h-full" viewBox="0 0 460 240" preserveAspectRatio="xMidYMid meet">
+            <svg ref={svgRef} className="w-full h-full" viewBox="0 0 460 240" preserveAspectRatio="xMidYMid meet">
               {/* Cuadrícula sutil de fondo */}
-              <line x1="20" y1="60" x2="440" y2="60" stroke="rgba(255,255,255,0.03)" strokeDasharray="2 2" />
-              <line x1="20" y1="120" x2="440" y2="120" stroke="rgba(255,255,255,0.03)" strokeDasharray="2 2" />
-              <line x1="20" y1="180" x2="440" y2="180" stroke="rgba(255,255,255,0.03)" strokeDasharray="2 2" />
+              <line x1="22" y1="60" x2="438" y2="60" stroke="rgba(255,255,255,0.03)" strokeDasharray="2 2" />
+              <line x1="22" y1="120" x2="438" y2="120" stroke="rgba(255,255,255,0.03)" strokeDasharray="2 2" />
+              <line x1="22" y1="180" x2="438" y2="180" stroke="rgba(255,255,255,0.03)" strokeDasharray="2 2" />
 
-              {/* Ejes Cero (Línea de equilibrio de mercado 0%) */}
-              <line x1={zeroX} y1="10" x2={zeroX} y2="228" stroke="rgba(255,255,255,0.15)" strokeDasharray="3 3" strokeWidth="1" />
-              <line x1="20" y1={zeroY} x2="440" y2={zeroY} stroke="rgba(255,255,255,0.15)" strokeDasharray="3 3" strokeWidth="1" />
+              {/* Ejes Cero acotados dentro del viewBox */}
+              <line x1={zeroX} y1="12" x2={zeroX} y2="226" stroke="rgba(255,255,255,0.16)" strokeDasharray="3 3" strokeWidth="1" />
+              <line x1="22" y1={zeroY} x2="438" y2={zeroY} stroke="rgba(255,255,255,0.16)" strokeDasharray="3 3" strokeWidth="1" />
 
               {/* Etiquetas de los Ejes */}
-              <text x="440" y={zeroY - 4} fill="#71717a" fontSize="7.5" fontFamily="monospace" textAnchor="end">
+              <text x="436" y={zeroY - 5} fill="#a1a1aa" fontSize="8.5" fontFamily="monospace" textAnchor="end">
                 1M Retorno →
               </text>
-              <text x={zeroX + 4} y="20" fill="#71717a" fontSize="7.5" fontFamily="monospace">
+              <text x={yAxisLabelX} y="22" fill="#a1a1aa" fontSize="8.5" fontFamily="monospace" textAnchor={yAxisLabelAnchor}>
                 ↑ 1S Fuerza
               </text>
 
               {/* Rótulos sutiles de cuadrantes */}
-              <text x="438" y="24" fill="#34d399" opacity="0.3" fontSize="7" fontFamily="monospace" textAnchor="end">
+              <text x="436" y="24" fill="#34d399" opacity="0.38" fontSize="8" fontFamily="monospace" textAnchor="end">
                 Líderes
               </text>
-              <text x="24" y="224" fill="#f43f5e" opacity="0.3" fontSize="7" fontFamily="monospace">
+              <text x="24" y="224" fill="#f43f5e" opacity="0.38" fontSize="8" fontFamily="monospace">
                 Corrección
               </text>
 
-              {/* BURBUJAS EXPANDIDAS DE BORDE A BORDE */}
+              {/* BURBUJAS EXPANDIDAS */}
               {nodes.map((node) => {
                 const sec = node.sec;
                 const isSelected = activeSector?.ticker === sec.ticker;
@@ -278,13 +326,12 @@ export default function SectorRotationChart({
                   <g
                     key={sec.ticker}
                     data-testid={`sector-${sec.ticker}`}
-                    className="cursor-pointer transition-all duration-300"
+                    className="sector-bubble cursor-pointer transition-opacity duration-200 hover:brightness-125"
                     onClick={(e) => {
                       e.stopPropagation();
                       setSelectedSector(sec);
                     }}
                   >
-                    {/* Resaltado estático institucional */}
                     {isSelected && (
                       <circle
                         cx={node.x}
@@ -298,7 +345,6 @@ export default function SectorRotationChart({
                       />
                     )}
 
-                    {/* Esfera del sector */}
                     <circle
                       cx={node.x}
                       cy={node.y}
@@ -309,13 +355,13 @@ export default function SectorRotationChart({
                       style={{ filter: `drop-shadow(0 0 6px ${glowColor})` }}
                     />
 
-                    {/* Línea 1: Nombre sectorial legible */}
+                    {/* Línea 1: Nombre sectorial más legible en móvil */}
                     <text
                       x={node.x}
                       y={node.y - 2}
                       textAnchor="middle"
                       fill="#ffffff"
-                      fontSize="7.5"
+                      fontSize="8.5"
                       fontWeight="bold"
                       fontFamily="monospace"
                     >
@@ -325,10 +371,10 @@ export default function SectorRotationChart({
                     {/* Línea 2: Porcentaje a 1M */}
                     <text
                       x={node.x}
-                      y={node.y + 8}
+                      y={node.y + 9}
                       textAnchor="middle"
                       fill={strokeColor}
-                      fontSize="7"
+                      fontSize="8"
                       fontWeight="bold"
                       fontFamily="monospace"
                     >
@@ -341,47 +387,54 @@ export default function SectorRotationChart({
           )}
         </div>
       ) : (
-        /* 4. VISTA B: RANKING SECTORIAL ORDENADO DE MAYOR A MENOR FUERZA */
+        /* 4. VISTA B: RANKING SECTORIAL CON BARRAS GPU (scaleX) */
         <div className="w-full h-[265px] sm:h-[285px] overflow-y-auto space-y-1.5 my-0.5 pr-1">
-          {sortedSectors.map((sec, idx) => {
-            const isPos = sec.monthReturn > 0.5;
-            const isNeg = sec.monthReturn < -0.5;
-            const colorClass = isPos ? "text-emerald-400" : isNeg ? "text-rose-400" : "text-zinc-400";
-            const barBg = isPos ? "bg-emerald-500/80" : isNeg ? "bg-rose-500/80" : "bg-zinc-500/60";
+          {isLoading ? (
+            <div className="h-full flex items-center justify-center text-xs text-zinc-500 animate-pulse font-mono">
+              Sincronizando flujos de los 11 sectores...
+            </div>
+          ) : (
+            sortedSectors.map((sec, idx) => {
+              const isPos = sec.monthReturn > 0.5;
+              const isNeg = sec.monthReturn < -0.5;
+              const colorClass = isPos ? "text-emerald-400" : isNeg ? "text-rose-400" : "text-zinc-400";
+              const barBg = isPos ? "bg-emerald-500/80" : isNeg ? "bg-rose-500/80" : "bg-zinc-500/60";
+              const barScale = Math.min(1, Math.max(0.1, (Math.abs(sec.monthReturn) * 4) / 100));
 
-            return (
-              <div
-                key={`rank-${sec.ticker}`}
-                onClick={() => {
-                  setSelectedSector(sec);
-                  setIsDetailModalOpen(true);
-                }}
-                className={`p-2 rounded-lg border transition-all cursor-pointer flex items-center justify-between text-[10px] ${
-                  activeSector?.ticker === sec.ticker
-                    ? "bg-white/[0.08] border-white/[0.2]"
-                    : "bg-white/[0.02] border-white/[0.04] hover:bg-white/[0.05]"
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-[9px] text-zinc-500 w-3.5">#{idx + 1}</span>
-                  <span className="font-bold text-white">{sec.ticker}</span>
-                  <span className="text-zinc-400 font-sans truncate max-w-[120px] text-[9.5px]">{sec.name}</span>
-                </div>
-
-                <div className="flex items-center gap-3 tabular-nums">
-                  <div className="w-16 h-1.5 bg-white/[0.06] rounded-full overflow-hidden flex items-center">
-                    <div
-                      style={{ width: `${Math.min(100, Math.max(10, Math.abs(sec.monthReturn) * 4))}%` }}
-                      className={`h-full rounded-full ${barBg}`}
-                    />
+              return (
+                <div
+                  key={`rank-${sec.ticker}`}
+                  onClick={() => {
+                    setSelectedSector(sec);
+                    setIsDetailModalOpen(true);
+                  }}
+                  className={`p-2 rounded-lg border transition-colors cursor-pointer flex items-center justify-between text-[10px] ${
+                    activeSector?.ticker === sec.ticker
+                      ? "bg-white/[0.08] border-white/[0.2]"
+                      : "bg-white/[0.02] border-white/[0.04] hover:bg-white/[0.05]"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[9px] text-zinc-500 w-4 shrink-0">#{idx + 1}</span>
+                    <span className="font-bold text-white shrink-0">{sec.ticker}</span>
+                    <span className="text-zinc-400 font-sans truncate max-w-[120px] text-[9.5px]">{sec.name}</span>
                   </div>
-                  <span className={`font-bold w-12 text-right ${colorClass}`}>
-                    {sec.monthReturn > 0 ? "+" : ""}{sec.monthReturn}%
-                  </span>
+
+                  <div className="flex items-center gap-3 tabular-nums shrink-0">
+                    <div className="w-16 h-1.5 bg-white/[0.06] rounded-full overflow-hidden flex items-center">
+                      <div
+                        style={{ transform: `scaleX(${barScale})` }}
+                        className={`w-full h-full rounded-full origin-left transition-transform duration-300 ${barBg}`}
+                      />
+                    </div>
+                    <span className={`font-bold w-12 text-right ${colorClass}`}>
+                      {sec.monthReturn > 0 ? "+" : ""}{sec.monthReturn}%
+                    </span>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       )}
 

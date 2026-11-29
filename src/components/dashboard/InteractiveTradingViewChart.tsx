@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useMemo, useEffect } from "react";
+import React, { useState, useRef, useMemo, useEffect, useId } from "react";
 
 export interface CandleData {
   timestamp: number;
@@ -38,6 +38,9 @@ export default function InteractiveTradingViewChart({
   onToggleExpand,
 }: InteractiveTradingViewChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const rawId = useId();
+  const lineGradId = `tvLineGrad-${rawId.replace(/:/g, "")}`;
 
   // Estados de navegación tipo TradingView
   const [panOffset, setPanOffset] = useState<number>(0);
@@ -89,14 +92,14 @@ export default function InteractiveTradingViewChart({
     return () => ro.disconnect();
   }, [isExpanded]);
 
-  // Al cambiar de temporalidad, resetear pan, zoom y escala para encajar el rango completo
+  // Al cambiar de temporalidad o datos de velas, resetear pan, zoom y escala para encajar el rango completo
   useEffect(() => {
     setPanOffset(0);
     setVerticalScale(1.0);
     setCustomVisibleCount(null);
     setHoverIndex(null);
     setCrosshairPos(null);
-  }, [timeframe]);
+  }, [timeframe, candles]);
 
   // Formateador de moneda dinámico (USD vs EUR)
   const formatPrice = (val: number | null | undefined, decimals = 2) => {
@@ -307,13 +310,23 @@ export default function InteractiveTradingViewChart({
     touchState.current.mode = "none";
   };
 
-  // Zoom con rueda del ratón en escritorio
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const zoomFactor = e.deltaY < 0 ? 0.9 : 1.1;
-    const newCount = Math.round(effectiveVisibleCount * zoomFactor);
-    setCustomVisibleCount(Math.max(10, Math.min(candles.length, newCount)));
-  };
+  // Zoom con rueda del ratón en escritorio (listener no pasivo sobre SVG para evitar warnings)
+  const zoomStateRef = useRef({ effectiveVisibleCount, candlesLength: candles.length });
+  zoomStateRef.current = { effectiveVisibleCount, candlesLength: candles.length };
+
+  useEffect(() => {
+    const svgEl = svgRef.current;
+    if (!svgEl) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const { effectiveVisibleCount: currentCount, candlesLength } = zoomStateRef.current;
+      const zoomFactor = e.deltaY < 0 ? 0.9 : 1.1;
+      const newCount = Math.round(currentCount * zoomFactor);
+      setCustomVisibleCount(Math.max(10, Math.min(candlesLength, newCount)));
+    };
+    svgEl.addEventListener("wheel", onWheel, { passive: false });
+    return () => svgEl.removeEventListener("wheel", onWheel);
+  }, []);
 
   // 3. ARRASTRE VERTICAL EN EL EJE DE PRECIOS (TradingView Vertical Scaling)
   const handleScalePointerDown = (e: React.PointerEvent) => {
@@ -396,7 +409,6 @@ export default function InteractiveTradingViewChart({
       className={`w-full relative select-none rounded-xl overflow-hidden bg-[#070a10] border border-white/[0.06] ${
         isExpanded ? "h-full flex-1 min-h-0" : "h-[220px] sm:h-[260px]"
       }`}
-      onWheel={handleWheel}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
@@ -435,6 +447,7 @@ export default function InteractiveTradingViewChart({
 
       {/* 2. Lienzo SVG Principal */}
       <svg
+        ref={svgRef}
         className="w-full h-full cursor-crosshair"
         onPointerDown={handleChartPointerDown}
         onPointerMove={handleChartPointerMove}
@@ -604,12 +617,12 @@ export default function InteractiveTradingViewChart({
             return (
               <g>
                 <defs>
-                  <linearGradient id="tvLineGrad" x1="0" y1="0" x2="0" y2="1">
+                  <linearGradient id={lineGradId} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.25} />
                     <stop offset="100%" stopColor="#38bdf8" stopOpacity={0.0} />
                   </linearGradient>
                 </defs>
-                <polygon points={areaPoints} fill="url(#tvLineGrad)" />
+                <polygon points={areaPoints} fill={`url(#${lineGradId})`} />
                 <polyline points={pointsStr} fill="none" stroke="#38bdf8" strokeWidth={2} strokeLinecap="round" />
               </g>
             );
@@ -661,7 +674,7 @@ export default function InteractiveTradingViewChart({
         {/* Badge del precio actual en el eje */}
         {currentPrice > 0 && (
           <div
-            className="absolute right-0 px-1 py-0.5 bg-sky-500 text-white font-bold rounded-l text-[8px] tabular-nums pointer-events-none transition-all shadow-md"
+            className="absolute right-0 px-1 py-0.5 bg-sky-500 text-white font-bold rounded-l text-[8px] tabular-nums pointer-events-none shadow-md"
             style={{
               top: `${Math.max(6, Math.min(dimensions.height - (isLandscape ? 24 : 30), getY(currentPrice) - 7))}px`,
             }}
@@ -686,6 +699,8 @@ export default function InteractiveTradingViewChart({
       {/* Botón de maximizar si está en modo compacto */}
       {!isExpanded && onToggleExpand && (
         <button
+          type="button"
+          aria-label="Expandir gráfico TradingView"
           onClick={(e) => {
             e.stopPropagation();
             onToggleExpand();
