@@ -15,11 +15,14 @@ export default function LoginPage() {
     if (busy) return;
     setBusy(true);
     setError("");
+    const formData = new FormData(event.currentTarget);
+    const resolvedUsername = username || String(formData.get("username") || "");
+    const resolvedPassword = password || String(formData.get("password") || "");
     try {
       const response = await fetch("/api/auth/login", {
         method: "POST", headers: { "Content-Type": "application/json" },
         credentials: "same-origin", cache: "no-store",
-        body: JSON.stringify({ username, password, remember }),
+        body: JSON.stringify({ username: resolvedUsername, password: resolvedPassword, remember }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "No se pudo iniciar sesión.");
@@ -49,7 +52,7 @@ export default function LoginPage() {
             className="mt-1.5 w-full rounded-lg border border-white/10 bg-[#080b11] px-3 py-3 text-base text-white outline-none focus:border-sky-400" />
         </label>
         <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-zinc-300">
-          <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)}
+          <input name="remember" type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)}
             className="h-4 w-4 accent-sky-400" />
           Recordar este dispositivo durante 30 días
         </label>

@@ -62,8 +62,9 @@ const makeRequest = (pathname, { cookie, origin = "http://localhost", method = "
     const setCookie = result.headers.get("set-cookie");
     assert.match(setCookie, /HttpOnly/i);
     assert.match(setCookie, /Secure/i);
-    assert.match(setCookie, /SameSite=Strict/i);
+    assert.match(setCookie, /SameSite=Lax/i);
     assert.match(setCookie, new RegExp(`Max-Age=${SESSION_MAX_AGE}`));
+    assert.match(setCookie, /Expires=/i);
     const token = result.cookies.get(sessionCookieName()).value;
     assert.equal(await validSession(token), true);
     const protectedResponse = await middleware(makeRequest("/api/money-plan", { cookie: token }));
@@ -75,7 +76,7 @@ const makeRequest = (pathname, { cookie, origin = "http://localhost", method = "
     const short = await login(makeRequest("/api/auth/login", {
       method: "POST", body: { username: "owner", password: process.env.APP_ACCESS_PASSWORD, remember: false },
     }));
-    assert.doesNotMatch(short.headers.get("set-cookie"), /Max-Age/i);
+    assert.doesNotMatch(short.headers.get("set-cookie"), /Max-Age|Expires=/i);
     const shortToken = short.cookies.get(sessionCookieName()).value;
     assert.equal(await validSession(shortToken, Date.now() + 13 * 60 * 60 * 1000), false);
     assert.equal((await logout(makeRequest("/api/auth/logout", {

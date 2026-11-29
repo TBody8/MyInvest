@@ -23,8 +23,16 @@ export async function POST(request: NextRequest) {
     }
     const response = NextResponse.json({ ok: true }, { headers });
     response.cookies.set(sessionCookieName(), await issueSession(body.remember), {
-      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/",
-      ...(body.remember ? { maxAge: SESSION_MAX_AGE } : {}),
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      ...(body.remember
+        ? {
+            maxAge: SESSION_MAX_AGE,
+            expires: new Date(Date.now() + SESSION_MAX_AGE * 1000),
+          }
+        : {}),
     });
     return response;
   } catch {
