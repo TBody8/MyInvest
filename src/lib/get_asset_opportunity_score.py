@@ -1,5 +1,6 @@
 import sys
 import json
+import math
 import warnings
 from pathlib import Path
 from datetime import datetime, timezone
@@ -75,8 +76,8 @@ def analyze_ticker(raw_ticker, name=''):
             rsi = round(float(rsi_val.iloc[-1]), 1) if not pd.isna(rsi_val.iloc[-1]) else 50.0
 
             # SMA 50
-            if len(closes) >= 30:
-                sma50 = round(float(closes.tail(min(50, len(closes))).mean()), 2)
+            if len(closes) >= 50:
+                sma50 = round(float(closes.tail(50).mean()), 2)
 
             # Pullback desde máximo local (3M)
             high_3m = float(hist['High'].max())
@@ -105,7 +106,8 @@ def analyze_ticker(raw_ticker, name=''):
 
         # 2. Consenso Fundamental y Wall Street (35 puntos máx)
         rec = str(info.get('recommendationKey', 'none')).lower()
-        target_mean = info.get('targetMeanPrice')
+        raw_target = info.get('targetMeanPrice')
+        target_mean = float(raw_target) if isinstance(raw_target, (int, float)) and math.isfinite(raw_target) else None
         upside = None
         fund_score = 15 # Neutro inicial
 
@@ -236,4 +238,4 @@ def analyze_all(tickers):
 if __name__ == '__main__':
     args = sys.argv[1:] if len(sys.argv) > 1 else ['IUSQ', 'NVDA', 'AVGO', 'NFLX', 'VST', 'CVX']
     res = analyze_all(args)
-    print(json.dumps(res, ensure_ascii=False))
+    print(json.dumps(res, ensure_ascii=False, allow_nan=False))

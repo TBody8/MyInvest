@@ -26,18 +26,17 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Ticker no válido" }, { status: 400 });
   }
 
-  const empty = (message: string, status: OwnershipData["status"] = "unavailable") =>
-    NextResponse.json(
-      {
+  const emptyData = (message: string, status: OwnershipData["status"] = "unavailable"): OwnershipData =>
+      ({
         status,
         message,
         history: [],
         warnings: [],
         source: "SEC 13F / N-PORT",
         retrievedAt: new Date().toISOString(),
-      },
-      { headers: { "Cache-Control": "no-store" } }
-    );
+      });
+  const empty = (message: string) =>
+    NextResponse.json(emptyData(message), { headers: { "Cache-Control": "no-store" } });
 
   try {
     const symbol = await resolveMarketSymbol(ticker);
@@ -45,7 +44,8 @@ export async function GET(request: NextRequest) {
       return empty("N/D: esta integración de 13F no tiene una correspondencia verificada para este mercado.");
     }
 
-    const key = `ownership-unified-v2:${symbol}`;
+    // v2 could cache a serialized NextResponse instead of OwnershipData.
+    const key = `ownership-unified-v3:${symbol}`;
     const cached = await readFundamentalsCache<OwnershipData>(key);
     if (cached && Date.now() - cached.timestamp < 24 * 60 * 60_000) {
       return NextResponse.json(cached.data, { headers: { "Cache-Control": "no-store" } });
@@ -107,7 +107,7 @@ export async function GET(request: NextRequest) {
         return pyResult;
       }
 
-      return empty("No se encontraron registros de propiedad institucional para este activo.");
+      return emptyData("No se encontraron registros de propiedad institucional para este activo.");
     });
 
     return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });

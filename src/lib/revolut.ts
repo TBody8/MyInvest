@@ -21,6 +21,33 @@ export async function getRevolutTrades(pricedTickers?: Set<string>): Promise<{ t
     if (!ledger.importedTrades?.length) undatedBaselineEur += ledger.baseline.costEur;
     trades.push(...datedTradesFromLedger(position.ticker, ledger));
   }
+  if (!pricedTickers) {
+    // A full sale removes RevolutPosition; its imported ledger is retained
+    // separately. A later reopening must not erase those historical sales.
+    const closed = await prisma.appSetting.findMany({
+      where: { key: { startsWith: "revolut-closed:" } },
+      orderBy: { updatedAt: "desc" },
+    });
+    const keyOf = (t: DatedRevolutTrade) => `${t.ticker}|${t.timestamp}|${t.type}|${t.totalEur}`;
+    const counts = new Map<string, number>();
+    for (const trade of trades) {
+      const key = keyOf(trade);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    for (const row of closed) {
+      const ticker = row.key.slice(row.key.lastIndexOf(":") + 1);
+      if (!ticker) continue;
+      const seenInStatement = new Map<string, number>();
+      for (const trade of datedTradesFromLedger(ticker, readLedger({ quantity: 0, averagePrice: 0, notes: row.value }))) {
+        const key = keyOf(trade);
+        const occurrence = (seenInStatement.get(key) || 0) + 1;
+        seenInStatement.set(key, occurrence);
+        if (occurrence <= (counts.get(key) || 0)) continue;
+        counts.set(key, occurrence);
+        trades.push(trade);
+      }
+    }
+  }
   trades.sort((a, b) => a.timestamp - b.timestamp);
   return { trades, undatedBaselineEur };
 }
@@ -238,7 +265,15 @@ export async function getRevolutChartPoints(
     const daysCount = dailyWindowDays(timeframe, now);
     const tradingDays = getRollingTradingDays(daysCount)
       .filter(d => timeframe !== "6M" || d >= sixMonthsAgo(now));
-    if (realCandles.length === 0 || lastCandlePrice <= 0) return [];
+    // Only a dated market close can support an estimated historical valuation.
+    // Missing quotes must not be turned into zero profit (which creates spikes).
+    const closesByDay = new Map<string, number>();
+    for (const candle of realCandles) {
+      if (Number.isFinite(candle.close) && candle.close > 0 && candle.timestamp <= now.getTime()) {
+        closesByDay.set(format(new Date(candle.timestamp), "yyyy-MM-dd"), candle.close);
+      }
+    }
+    if (!closesByDay.size || lastCandlePrice <= 0) return [];
     // A manually recorded purchase can be dated on a non-trading day.
     const firstDay = tradingDays[0]
       ? new Date(tradingDays[0].getFullYear(), tradingDays[0].getMonth(), tradingDays[0].getDate()).getTime()
@@ -276,33 +311,13 @@ export async function getRevolutChartPoints(
         continue;
       }
 
-      // A missing quote is not a zero-profit valuation; omit this day.
-      const dayCandles = realCandles.filter(c => {
-        const d = new Date(c.timestamp);
-        return d.getFullYear() === ptDate.getFullYear() && d.getMonth() === ptDate.getMonth() && d.getDate() === ptDate.getDate();
-      });
-      if (dayCandles.length === 0) continue;
       const investedAtDay = getRevolutInvestedUpTo(trades, dayEndMs, totalCost, undatedBaselineEur);
-      const isLast = i === chartDays.length - 1 || isRealToday;
-
-      let val = totalValue;
-      let prof = totalValue - totalCost;
-
-      if (!isLast && lastCandlePrice > 0) {
-        if (dayCandles.length > 0) {
-          const closePrice = dayCandles[dayCandles.length - 1].close;
-          const returnPct = (closePrice - lastCandlePrice) / lastCandlePrice;
-          const baseCap = investedAtDay > 0 ? (investedAtDay / (totalCost || 1)) * totalValue : 0;
-          val = Number((baseCap * (1 + returnPct * primaryWeight)).toFixed(2));
-          prof = Number((val - investedAtDay).toFixed(2));
-        } else {
-          val = investedAtDay;
-          prof = 0;
-        }
-      } else if (isLast) {
-        val = totalValue;
-        prof = totalValue - totalCost;
-      }
+      const closePrice = closesByDay.get(format(ptDate, "yyyy-MM-dd"));
+      if (closePrice === undefined) continue;
+      const returnPct = (closePrice - lastCandlePrice) / lastCandlePrice;
+      const baseCap = investedAtDay > 0 ? (investedAtDay / (totalCost || 1)) * totalValue : 0;
+      const val = Number((baseCap * (1 + returnPct * primaryWeight)).toFixed(2));
+      const prof = Number((val - investedAtDay).toFixed(2));
 
       // Detectar operaciones en este día concreto
       let tradeEvent: { type: "BUY" | "SELL"; label: string } | undefined = undefined;
@@ -315,18 +330,16 @@ export async function getRevolutChartPoints(
         tradeEvent = { type: "BUY", label: `Compra ${tickers}: +${formatEur(sumEur)}` };
       }
 
-      const finalVal = isLast ? totalValue : val;
-      const finalInv = isLast ? totalCost : investedAtDay;
-      const finalProf = isLast ? Number((totalValue - totalCost).toFixed(2)) : prof;
-      const finalProfPct = finalInv > 0 ? Number(((finalProf / finalInv) * 100).toFixed(2)) : 0;
+      const finalInv = investedAtDay;
+      const finalProfPct = finalInv > 0 ? Number(((prof / finalInv) * 100).toFixed(2)) : 0;
 
       points.push({
         timestamp: ptDate.getTime(),
         date: dateLabel,
         fullDate,
-        realProfit: finalProf,
+        realProfit: prof,
         realProfitPct: finalProfPct,
-        totalValue: Number(finalVal.toFixed(2)),
+        totalValue: val,
         totalInvested: Number(finalInv.toFixed(2)),
         tradeEvent,
       });

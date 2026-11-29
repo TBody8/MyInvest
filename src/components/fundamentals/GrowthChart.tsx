@@ -1,8 +1,27 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { TrendingUp, Users, BarChart3, HelpCircle } from "lucide-react";
-import { FundamentalHistoryPoint, FundamentalForecastPoint } from "@/types/fundamentals";
+import { useEffect, useMemo, useState } from "react";
+import { BarChart3, Users } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  formatCompactCurrencyEs,
+  formatPercentEs,
+  formatPriceEs,
+} from "@/lib/fundamentalFormat";
+import type {
+  FundamentalForecastPoint,
+  FundamentalHistoryPoint,
+} from "@/types/fundamentals";
 
 type GrowthMetric = "revenue" | "grossProfit" | "ebitda" | "netIncome" | "eps";
 
@@ -12,35 +31,22 @@ interface GrowthChartProps {
   currency: string;
 }
 
-const METRICS: { id: GrowthMetric; label: string; key: keyof FundamentalHistoryPoint }[] = [
-  { id: "revenue", label: "Ingresos", key: "revenue" },
-  { id: "grossProfit", label: "Beneficio Bruto", key: "grossProfit" },
-  { id: "ebitda", label: "EBITDA", key: "ebitda" },
-  { id: "netIncome", label: "Beneficio Neto", key: "netIncome" },
-  { id: "eps", label: "BPA Diluido", key: "eps" },
-];
-
-function formatFinancialValue(val: number | null | undefined, currencySign: string, isEps: boolean = false): string {
-  if (val == null) return "N/D";
-  if (isEps) {
-    return `${currencySign}${val.toFixed(2)}`;
-  }
-  const abs = Math.abs(val);
-  const sign = val < 0 ? "-" : "";
-  if (abs >= 1e12) {
-    return `${sign}${currencySign}${(abs / 1e12).toFixed(2)}T`;
-  }
-  if (abs >= 1e9) {
-    return `${sign}${currencySign}${(abs / 1e9).toFixed(2)}B`;
-  }
-  if (abs >= 1e6) {
-    return `${sign}${currencySign}${(abs / 1e6).toFixed(1)}M`;
-  }
-  if (abs >= 1e3) {
-    return `${sign}${currencySign}${(abs / 1e3).toFixed(1)}k`;
-  }
-  return `${sign}${currencySign}${abs.toFixed(2)}`;
+interface SeriesPoint {
+  period: string;
+  value: number;
+  yoy: number | null;
+  isForecast: boolean;
+  label: string;
+  analysts: number | null;
 }
+
+const METRICS: { id: GrowthMetric; label: string }[] = [
+  { id: "revenue", label: "Ingresos" },
+  { id: "grossProfit", label: "Beneficio bruto" },
+  { id: "ebitda", label: "EBITDA" },
+  { id: "netIncome", label: "Beneficio neto" },
+  { id: "eps", label: "BPA diluido" },
+];
 
 export default function GrowthChart({
   history,
@@ -50,28 +56,43 @@ export default function GrowthChart({
   const [selectedMetric, setSelectedMetric] = useState<GrowthMetric>("revenue");
   const [activeItemIndex, setActiveItemIndex] = useState<number | null>(null);
 
-  const currencySign = currency === "EUR" ? "€" : currency === "GBP" ? "£" : currency === "USD" ? "$" : `${currency} `;
+  useEffect(() => {
+    setActiveItemIndex(null);
+  }, [history, selectedMetric]);
+
   const isEps = selectedMetric === "eps";
 
-  // Unificar serie histórica y estimaciones futuras en una sola línea de tiempo
-  const combinedSeries = useMemo(() => {
-    const pastItems = history.map((item) => {
-      let val = item[selectedMetric] as number | null | undefined;
-      let yoy = selectedMetric === "revenue" ? item.revenueYoY : selectedMetric === "netIncome" ? item.netIncomeYoY : selectedMetric === "eps" ? item.epsYoY : null;
+  const combinedSeries = useMemo<SeriesPoint[]>(() => {
+    const pastItems: SeriesPoint[] = [];
 
-      return {
+    for (const item of history) {
+      const rawVal = item[selectedMetric];
+      if (rawVal == null || !Number.isFinite(rawVal)) continue;
+
+      const yoy =
+        selectedMetric === "revenue"
+          ? item.revenueYoY ?? null
+          : selectedMetric === "netIncome"
+            ? item.netIncomeYoY ?? null
+            : selectedMetric === "eps"
+              ? item.epsYoY ?? null
+              : null;
+
+      pastItems.push({
         period: item.period,
-        value: val,
+        value: rawVal,
         yoy,
         isForecast: false,
         label: "Dato publicado",
         analysts: null,
-      };
-    });
+      });
+    }
 
-    const futureItems = forecasts.map((fc) => {
+    const futureItems: SeriesPoint[] = [];
+
+    for (const fc of forecasts) {
       let val: number | null | undefined = null;
-      let yoy = fc.revenueYoY;
+      let yoy: number | null | undefined = null;
 
       if (selectedMetric === "revenue") {
         val = fc.revenue;
@@ -81,266 +102,286 @@ export default function GrowthChart({
         yoy = fc.epsYoY;
       } else if (selectedMetric === "netIncome") {
         val = fc.netIncome;
-        yoy = null; // EPS growth cannot stand in for net income growth.
+        yoy = null;
       } else if (selectedMetric === "ebitda" || selectedMetric === "grossProfit") {
-        // No direct consensus: do not manufacture forecasts using margins.
         val = null;
       }
 
-      return {
+      if (val == null || !Number.isFinite(val)) continue;
+
+      futureItems.push({
         period: fc.period,
         value: val,
-        yoy,
+        yoy: yoy ?? null,
         isForecast: true,
-        label: fc.label || "Consenso Wall Street",
-        analysts: fc.numberOfAnalysts,
-      };
-    }).filter((item) => item.value != null);
+        label: fc.label || "Consenso de analistas",
+        analysts: fc.numberOfAnalysts ?? null,
+      });
+    }
 
     return [...pastItems, ...futureItems];
   }, [history, forecasts, selectedMetric]);
 
-  // Cálculo de escalas para el gráfico SVG
-  const { maxVal, minVal } = useMemo(() => {
-    const values = combinedSeries.map((s) => s.value).filter((v): v is number => v != null);
-    if (values.length === 0) return { maxVal: 100, minVal: 0 };
+  const hasForecast = useMemo(
+    () => combinedSeries.some((item) => item.isForecast),
+    [combinedSeries],
+  );
 
-    const rawMax = Math.max(...values, 0);
-    const rawMin = Math.min(...values, 0);
-    return {
-      maxVal: rawMax > 0 ? rawMax * 1.18 : 100,
-      minVal: rawMin < 0 ? rawMin * 1.15 : 0,
-    };
-  }, [combinedSeries]);
+  const effectiveActiveIndex =
+    activeItemIndex !== null && activeItemIndex < combinedSeries.length
+      ? activeItemIndex
+      : combinedSeries.length > 0
+        ? combinedSeries.length - 1
+        : null;
 
-  const activeItem = (activeItemIndex !== null ? combinedSeries[activeItemIndex] : null) ?? combinedSeries[combinedSeries.length - 1];
+  const activeItem =
+    effectiveActiveIndex !== null ? combinedSeries[effectiveActiveIndex] : null;
 
-  // Dimensiones del gráfico adaptado a móvil
-  const chartHeight = 220;
-  const chartWidth = 420;
-  const barWidth = Math.min(36, Math.max(22, (chartWidth - 50) / (combinedSeries.length || 1) - 10));
+  const formatMetricValue = (val: number | null | undefined) =>
+    isEps
+      ? formatPriceEs(val, currency, 2)
+      : formatCompactCurrencyEs(val, currency, 2);
+
+  const formatAxisTick = (val: number) =>
+    isEps
+      ? formatPriceEs(val, currency, 1)
+      : formatCompactCurrencyEs(val, currency, 1);
 
   return (
-    <div className="p-3.5 sm:p-4 rounded-xl bg-[#080b11]/90 border border-white/[0.08] backdrop-blur-md space-y-3.5 font-mono">
-      {/* 1. Cabecera con Conmutador de Métrica (Ingresos, EBITDA, Neto, BPA) */}
-      <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-white/[0.05]">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-white uppercase tracking-wider">
-          <BarChart3 className="w-4 h-4 text-sky-400" />
-          <span>Crecimiento y Previsión Futura</span>
+    <section
+      aria-label="Crecimiento y previsión futura"
+      className="rounded-xl border border-white/[0.07] bg-[#0e131f]/70 p-4 sm:p-5 space-y-4 font-sans"
+    >
+      {/* Cabecera y selector de métrica */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-white/[0.06]">
+        <div className="flex items-center gap-2 min-w-0">
+          <BarChart3 className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-white truncate">
+            Crecimiento y previsión futura
+          </h2>
         </div>
 
-        {/* Píldoras de Selección de Métrica */}
-        <div className="inline-flex max-w-full items-center gap-1 p-0.5 rounded-lg bg-white/[0.03] border border-white/[0.06] text-[10px] overflow-x-auto no-scrollbar">
-          {METRICS.map((m) => (
-            <button
-              key={m.id}
-              onClick={() => {
-                setSelectedMetric(m.id);
-                setActiveItemIndex(null);
-              }}
-              className={`px-2.5 py-1 rounded transition-all whitespace-nowrap ${
-                selectedMetric === m.id
-                  ? "bg-sky-500/20 text-sky-300 border border-sky-500/30 font-bold"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
+        <div className="relative max-w-full sm:max-w-none">
+          <div
+            role="tablist"
+            aria-label="Métrica de crecimiento"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {METRICS.map((m) => {
+              const selected = selectedMetric === m.id;
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => {
+                    setSelectedMetric(m.id);
+                    setActiveItemIndex(null);
+                  }}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
+                    selected
+                      ? "bg-sky-500/15 text-sky-200 border border-sky-400/30"
+                      : "text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.04]"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
-      {!combinedSeries.some(item => item.isForecast) && <p className="text-[11px] text-zinc-400">
-        Sin previsiones disponibles para esta métrica y período. Se muestran únicamente resultados publicados; no se proyectan márgenes ni beneficios.
-      </p>}
-      {/* 2. HUD Informativo Táctil (Se actualiza al tocar cualquier barra) */}
+      {!hasForecast && combinedSeries.length > 0 && (
+        <p className="text-xs text-zinc-400 leading-relaxed">
+          Sin previsiones de consenso para esta métrica y período. Se muestran únicamente resultados publicados.
+        </p>
+      )}
+
+      {/* HUD superior interactivo */}
       {activeItem && (
-        <div className="h-8 px-2 sm:px-3 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between text-xs whitespace-nowrap overflow-hidden">
-          <div className="flex items-center gap-1.5 min-w-0 pr-1 truncate">
-            <span className="font-bold text-white text-xs shrink-0">{activeItem.period}</span>
-            <span className="text-[9.5px] text-zinc-400 font-sans truncate hidden sm:inline">
-              ({activeItem.label})
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 border-y border-white/[0.06]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold text-white font-mono tabular-nums">
+              {activeItem.period}
             </span>
-            {activeItem.isForecast && activeItem.analysts && (
-              <span className="text-[8.5px] px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 flex items-center gap-1 shrink-0">
-                <Users className="w-2.5 h-2.5" />
-                <span>{activeItem.analysts} analistas</span>
+            <span className="text-xs text-zinc-400 truncate">
+              {activeItem.label}
+            </span>
+            {activeItem.isForecast && activeItem.analysts != null && activeItem.analysts > 0 && (
+              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-md bg-white/[0.05] text-zinc-300 border border-white/[0.08] shrink-0">
+                <Users className="w-3 h-3 text-zinc-400" aria-hidden="true" />
+                <span className="font-mono tabular-nums">{activeItem.analysts}</span>
+                <span>analistas</span>
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-2 tabular-nums shrink-0">
-            <span className="font-bold text-white text-xs sm:text-sm">
-              {formatFinancialValue(activeItem.value, currencySign, isEps)}
+          <div className="flex items-center gap-2.5 font-mono tabular-nums shrink-0">
+            <span className="text-sm font-semibold text-white">
+              {formatMetricValue(activeItem.value)}
             </span>
             {activeItem.yoy != null && (
               <span
-                className={`text-[10px] sm:text-[10.5px] font-bold ${
+                className={`text-xs font-medium ${
                   activeItem.yoy >= 0 ? "text-emerald-400" : "text-rose-400"
                 }`}
               >
-                {activeItem.yoy >= 0 ? "+" : ""}
-                {activeItem.yoy.toFixed(1)}%
+                {formatPercentEs(activeItem.yoy, 1, true)}
               </span>
             )}
           </div>
         </div>
       )}
 
-      {/* 3. Gráfico SVG de Barras (Pasado Sólido + Futuro Rayado/Consenso) */}
-      <div className="w-full h-[220px] sm:h-[240px] relative overflow-hidden flex items-center justify-center select-none">
-        {combinedSeries.length === 0 ? (
-          <div className="text-xs text-zinc-500 animate-pulse">
-            No hay datos suficientes para esta métrica
-          </div>
-        ) : (
-          <svg
-            className="w-full h-full"
-            viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-            preserveAspectRatio="none"
-          >
-            <defs>
-              {/* Degradado para barras históricas auditadas */}
-              <linearGradient id="solidBarGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.9" />
-                <stop offset="100%" stopColor="#0284c7" stopOpacity="0.4" />
-              </linearGradient>
-
-              {/* Degradado para barras de previsión futura de consenso */}
-              <linearGradient id="forecastBarGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#a855f7" stopOpacity="0.85" />
-                <stop offset="100%" stopColor="#7e22ce" stopOpacity="0.3" />
-              </linearGradient>
-
-              {/* Patrón rayado institucional para estimaciones */}
-              <pattern
-                id="stripePattern"
-                width="6"
-                height="6"
-                patternUnits="userSpaceOnUse"
-                patternTransform="rotate(45)"
-              >
-                <line x1="0" y1="0" x2="0" y2="6" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />
-              </pattern>
-            </defs>
-
-            {/* Líneas sutiles de cuadrícula horizontal */}
-            <line x1="20" y1="30" x2={chartWidth - 10} y2="30" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 3" />
-            <line x1="20" y1="90" x2={chartWidth - 10} y2="90" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 3" />
-            <line x1="20" y1="150" x2={chartWidth - 10} y2="150" stroke="rgba(255,255,255,0.04)" strokeDasharray="3 3" />
-
-            {/* Eje Base Cero */}
-            <line
-              x1="15"
-              y1={chartHeight - 32}
-              x2={chartWidth - 5}
-              y2={chartHeight - 32}
-              stroke="rgba(255,255,255,0.15)"
-              strokeWidth="1"
-            />
-
-            {/* Renderizado de Barras */}
-            {combinedSeries.map((item, idx) => {
-              const val = item.value ?? 0;
-              const range = maxVal - minVal || 1;
-              const plotBottom = chartHeight - 32;
-              const plotTop = 24;
-              const plotHeight = plotBottom - plotTop;
-
-              const barH = Math.max(4, ((val - Math.min(0, minVal)) / range) * plotHeight);
-              const xPos = 25 + idx * ((chartWidth - 50) / combinedSeries.length) + ((chartWidth - 50) / combinedSeries.length - barWidth) / 2;
-              const yPos = plotBottom - barH;
-
-              const effectiveActiveIndex = activeItemIndex !== null ? activeItemIndex : combinedSeries.length - 1;
-              const isSelected = effectiveActiveIndex === idx;
-
-              return (
-                <g
-                  key={`${item.period}-${idx}`}
-                  className="cursor-pointer transition-all"
-                  onClick={() => setActiveItemIndex(idx)}
-                >
-                  {/* Barra Principal */}
-                  <rect
-                    x={xPos}
-                    y={yPos}
-                    width={barWidth}
-                    height={barH}
-                    rx="4"
-                    fill={item.isForecast ? "url(#forecastBarGrad)" : "url(#solidBarGrad)"}
-                    stroke={item.isForecast ? "#c084fc" : isSelected ? "#ffffff" : "#38bdf8"}
-                    strokeWidth={isSelected ? "1.8" : "1"}
-                    strokeDasharray={item.isForecast ? "4 2" : undefined}
-                    style={{
-                      filter: isSelected
-                        ? "drop-shadow(0 0 8px rgba(56, 189, 248, 0.6))"
-                        : undefined,
-                    }}
-                  />
-
-                  {/* Relleno rayado translúcido para barras de previsión */}
-                  {item.isForecast && (
-                    <rect
-                      x={xPos}
-                      y={yPos}
-                      width={barWidth}
-                      height={barH}
-                      rx="4"
-                      fill="url(#stripePattern)"
-                    />
-                  )}
-
-                  {/* Porcentaje de crecimiento YoY encima de la barra */}
-                  {item.yoy != null && (
-                    <text
-                      x={xPos + barWidth / 2}
-                      y={yPos - 6}
-                      textAnchor="middle"
-                      fill={item.yoy >= 0 ? "#34d399" : "#f43f5e"}
-                      fontSize="8"
-                      fontWeight="bold"
-                      fontFamily="monospace"
-                    >
-                      {item.yoy >= 0 ? "+" : ""}
-                      {Math.round(item.yoy)}%
-                    </text>
-                  )}
-
-                  {/* Etiqueta del periodo en el eje X */}
-                  <text
-                    x={xPos + barWidth / 2}
-                    y={chartHeight - 14}
-                    textAnchor="middle"
-                    fill={isSelected ? "#ffffff" : item.isForecast ? "#c084fc" : "#94a3b8"}
-                    fontSize="9"
-                    fontWeight={isSelected ? "bold" : "normal"}
-                    fontFamily="monospace"
-                  >
-                    {item.period}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        )}
-      </div>
-
-      {/* 4. Leyenda Sobria Institucional */}
-      <div className="pt-2 border-t border-white/[0.04] flex items-center justify-between text-[10px] text-zinc-400">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block" />
-            <span>Histórico publicado</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-purple-500 border border-purple-300 border-dashed inline-block" />
-            <span>{combinedSeries.some(item => item.isForecast) ? "Consenso de analistas" : "Sin consenso disponible"}</span>
-          </div>
+      {/* Gráfico Recharts responsive */}
+      {combinedSeries.length === 0 ? (
+        <div className="h-[240px] flex items-center justify-center text-xs text-zinc-400">
+          No hay datos publicados suficientes para esta métrica.
         </div>
-        <span className="text-[9px] text-zinc-500 hidden sm:inline">
-          Toca cualquier barra para inspeccionar
+      ) : (
+        <div className="w-full min-h-[240px] min-w-0">
+          <ResponsiveContainer width="100%" height={240} minWidth={0}>
+            <BarChart
+              data={combinedSeries}
+              margin={{ top: 12, right: 8, left: 0, bottom: 4 }}
+              barCategoryGap="22%"
+              onClick={(state) => {
+                if (
+                  state &&
+                  typeof state.activeTooltipIndex === "number" &&
+                  state.activeTooltipIndex >= 0
+                ) {
+                  setActiveItemIndex(state.activeTooltipIndex);
+                }
+              }}
+            >
+              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <XAxis
+                dataKey="period"
+                tick={{ fontSize: 11, fill: "#a1a1aa" }}
+                axisLine={false}
+                tickLine={false}
+                minTickGap={12}
+              />
+              <YAxis
+                width={62}
+                tick={{ fontSize: 11, fill: "#a1a1aa" }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={(v) => formatAxisTick(Number(v))}
+              />
+              <ReferenceLine y={0} stroke="rgba(255,255,255,0.2)" />
+              <Tooltip
+                cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                content={({ active, payload }) => {
+                  if (!active || !payload?.length) return null;
+                  const point = payload[0].payload as SeriesPoint;
+                  return (
+                    <div className="rounded-lg border border-white/[0.1] bg-[#080b11]/95 px-3 py-2 shadow-xl text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="font-semibold text-white font-mono tabular-nums">
+                          {point.period}
+                        </span>
+                        <span className="text-[11px] text-zinc-400">
+                          {point.isForecast ? "Consenso" : "Publicado"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-4 font-mono tabular-nums">
+                        <span className="text-zinc-300 font-semibold">
+                          {formatMetricValue(point.value)}
+                        </span>
+                        {point.yoy != null && (
+                          <span
+                            className={
+                              point.yoy >= 0 ? "text-emerald-400" : "text-rose-400"
+                            }
+                          >
+                            {formatPercentEs(point.yoy, 1, true)} YoY
+                          </span>
+                        )}
+                      </div>
+                      {point.isForecast && point.analysts != null && point.analysts > 0 && (
+                        <p className="text-[11px] text-zinc-400">
+                          Basado en{" "}
+                          <span className="font-mono tabular-nums text-zinc-300">
+                            {point.analysts}
+                          </span>{" "}
+                          analistas
+                        </p>
+                      )}
+                    </div>
+                  );
+                }}
+              />
+              <Bar
+                dataKey="value"
+                isAnimationActive={false}
+                maxBarSize={40}
+                radius={[3, 3, 0, 0]}
+                className="cursor-pointer"
+                onClick={(_, index) => {
+                  if (typeof index === "number") setActiveItemIndex(index);
+                }}
+              >
+                {combinedSeries.map((entry, idx) => {
+                  const isSelected = effectiveActiveIndex === idx;
+                  const fill =
+                    entry.value < 0
+                      ? "#f43f5e"
+                      : entry.isForecast
+                        ? "#64748b"
+                        : "#38bdf8";
+                  const stroke = isSelected
+                    ? "#f8fafc"
+                    : entry.isForecast
+                      ? "#94a3b8"
+                      : "transparent";
+                  return (
+                    <Cell
+                      key={`${entry.period}-${idx}`}
+                      fill={fill}
+                      fillOpacity={
+                        activeItemIndex === null || isSelected ? 0.92 : 0.65
+                      }
+                      stroke={stroke}
+                      strokeWidth={isSelected ? 1.5 : entry.isForecast ? 1 : 0}
+                      strokeDasharray={entry.isForecast && !isSelected ? "3 2" : undefined}
+                    />
+                  );
+                })}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+
+      {/* Leyenda sobria */}
+      <div className="pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block" aria-hidden="true" />
+            <span>Histórico publicado</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              className="w-2.5 h-2.5 rounded-sm bg-slate-500 border border-slate-400 border-dashed inline-block"
+              aria-hidden="true"
+            />
+            <span>{hasForecast ? "Consenso de analistas" : "Sin consenso disponible"}</span>
+          </span>
+          {combinedSeries.some((item) => item.value < 0) && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block" aria-hidden="true" />
+              <span>Valor negativo</span>
+            </span>
+          )}
+        </div>
+        <span className="text-zinc-400 hidden sm:inline">
+          Haz clic en una barra para fijar el período
         </span>
       </div>
-    </div>
+    </section>
   );
 }

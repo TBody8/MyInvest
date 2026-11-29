@@ -3,6 +3,7 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from "react";
 import { T212Position } from "@/types/trading212";
 import { formatEur, cleanTicker } from "@/lib/utils";
+import { positionCapital } from "@/lib/capitalWeight";
 import { packOrbit } from "@/lib/orbitLayout";
 import {
   ShieldCheck,
@@ -39,7 +40,7 @@ interface NodeData {
 
 interface PortfolioOrbitVisor2DProps {
   positions: T212Position[];
-  totalValue: number;
+  totalCapital: number;
   sueloPositions: T212Position[];
   conviccionPositions: T212Position[];
   tacticaPositions: T212Position[];
@@ -55,7 +56,7 @@ interface PortfolioOrbitVisor2DProps {
 
 export default function PortfolioOrbitVisor2D({
   positions = [],
-  totalValue = 0,
+  totalCapital = 0,
   sueloPositions = [],
   conviccionPositions = [],
   tacticaPositions = [],
@@ -156,8 +157,8 @@ export default function PortfolioOrbitVisor2D({
     if (sueloPositions.length > 0) {
       // Ordenar por menor valor para rebalancear el activo con mayor déficit
       const sortedSuelo = [...sueloPositions].sort((a, b) => {
-        const vA = a.currentValue || (a.currentPrice || 0) * (a.quantity || 0);
-        const vB = b.currentValue || (b.currentPrice || 0) * (b.quantity || 0);
+        const vA = positionCapital(a);
+        const vB = positionCapital(b);
         return vA - vB;
       });
       targetSueloTicker = cleanTicker(sortedSuelo[0].ticker).toUpperCase();
@@ -167,8 +168,8 @@ export default function PortfolioOrbitVisor2D({
     if (conviccionPositions.length > 0) {
       // Ordenar por menor peso entre convicciones a largo plazo
       const sortedConv = [...conviccionPositions].sort((a, b) => {
-        const vA = a.currentValue || (a.currentPrice || 0) * (a.quantity || 0);
-        const vB = b.currentValue || (b.currentPrice || 0) * (b.quantity || 0);
+        const vA = positionCapital(a);
+        const vB = positionCapital(b);
         return vA - vB;
       });
       targetConvTicker = cleanTicker(sortedConv[0].ticker).toUpperCase();
@@ -184,7 +185,7 @@ export default function PortfolioOrbitVisor2D({
   // Canvas and orbital boundaries grow with the number and size of holdings.
   const layout = useMemo(() => {
     const result: NodeData[] = [];
-    const effTotal = totalValue > 0 ? totalValue : 1000;
+    const effTotal = totalCapital;
 
     const calcRadius = (val: number) => {
       return Math.max(32, Math.min(54, Math.round(20 + Math.sqrt(val) * 1.75)));
@@ -193,10 +194,10 @@ export default function PortfolioOrbitVisor2D({
     // Coordinates are assigned by the packer after duplicate holdings merge.
     sueloPositions.forEach((pos) => {
       const clean = cleanTicker(pos.ticker);
-      const baseVal = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
+      const baseVal = positionCapital(pos);
       const simDelta = (simulatedAllocation as any)[clean] || 0;
       const val = baseVal + simDelta;
-      const weight = Number(((val / effTotal) * 100).toFixed(1));
+      const weight = effTotal > 0 ? Number(((val / effTotal) * 100).toFixed(1)) : 0;
 
       result.push({
         pos,
@@ -215,10 +216,10 @@ export default function PortfolioOrbitVisor2D({
 
     conviccionPositions.forEach((pos) => {
       const clean = cleanTicker(pos.ticker);
-      const baseVal = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
+      const baseVal = positionCapital(pos);
       const simDelta = (simulatedAllocation as any)[clean] || 0;
       const val = baseVal + simDelta;
-      const weight = Number(((val / effTotal) * 100).toFixed(1));
+      const weight = effTotal > 0 ? Number(((val / effTotal) * 100).toFixed(1)) : 0;
 
       result.push({
         pos,
@@ -238,8 +239,8 @@ export default function PortfolioOrbitVisor2D({
 
     tacticaPositions.forEach((pos) => {
       const clean = cleanTicker(pos.ticker);
-      const baseVal = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
-      const weight = Number(((baseVal / effTotal) * 100).toFixed(1));
+      const baseVal = positionCapital(pos);
+      const weight = effTotal > 0 ? Number(((baseVal / effTotal) * 100).toFixed(1)) : 0;
 
       result.push({
         pos,
@@ -261,7 +262,7 @@ export default function PortfolioOrbitVisor2D({
         ticker: "CASH",
         name: "Pólvora Seca (Liquidez Táctica)",
         val: simTacCash,
-        weight: Number(((simTacCash / effTotal) * 100).toFixed(1)),
+        weight: effTotal > 0 ? Number(((simTacCash / effTotal) * 100).toFixed(1)) : 0,
         bag: "tactica",
         x: 0,
         y: 0,
@@ -275,8 +276,8 @@ export default function PortfolioOrbitVisor2D({
     // 5. CLUSTER: ÓRBITA DE ENTRADA / NUEVAS POR CLASIFICAR
     unclassifiedPositions.forEach((pos) => {
       const clean = cleanTicker(pos.ticker);
-      const val = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
-      const weight = Number(((val / effTotal) * 100).toFixed(1));
+      const val = positionCapital(pos);
+      const weight = effTotal > 0 ? Number(((val / effTotal) * 100).toFixed(1)) : 0;
       result.push({
         pos,
         ticker: clean,
@@ -298,15 +299,17 @@ export default function PortfolioOrbitVisor2D({
       const previous = unique.get(key);
       if (previous) {
         previous.val += node.val;
-        previous.weight = Number(((previous.val + (previous.simulatedDelta || 0)) / effTotal * 100).toFixed(1));
+        previous.weight = effTotal > 0
+          ? Number(((previous.val + (previous.simulatedDelta || 0)) / effTotal * 100).toFixed(1)) : 0;
         previous.r = calcRadius(previous.val + (previous.simulatedDelta || 0));
         previous.isNearLimit = previous.bag === "conviccion" && previous.weight >= 8;
         if (previous.pos && node.pos) {
           const quantity = previous.pos.quantity + node.pos.quantity;
           const totalCost = (previous.pos.totalCost ?? previous.pos.averagePrice * previous.pos.quantity)
             + (node.pos.totalCost ?? node.pos.averagePrice * node.pos.quantity);
-          previous.pos = { ...previous.pos, quantity, totalCost, currentValue: previous.val,
-            averagePrice: quantity > 0 ? totalCost / quantity : 0, ppl: previous.val - totalCost };
+          const currentValue = (previous.pos.currentValue ?? 0) + (node.pos.currentValue ?? 0);
+          previous.pos = { ...previous.pos, quantity, totalCost, currentValue,
+            averagePrice: quantity > 0 ? totalCost / quantity : 0, ppl: currentValue - totalCost };
         }
       } else unique.set(key, { ...node });
     }
@@ -356,7 +359,7 @@ export default function PortfolioOrbitVisor2D({
     conviccionPositions,
     tacticaPositions,
     unclassifiedPositions,
-    totalValue,
+    totalCapital,
     simulatedAllocation,
   ]);
   const { nodes } = layout;
@@ -453,8 +456,8 @@ export default function PortfolioOrbitVisor2D({
   // Porcentajes de las bolsas con simulación incluida
   // The parent already includes the simulated tactical cash in this total.
   const effTacticaTotal = tacticaTotal;
-  const lpPct = totalValue > 0 ? ((largoPlazoTotal / totalValue) * 100).toFixed(1) : "—";
-  const tacPct = totalValue > 0 ? ((effTacticaTotal / totalValue) * 100).toFixed(1) : "—";
+  const lpPct = totalCapital > 0 ? ((largoPlazoTotal / totalCapital) * 100).toFixed(1) : "—";
+  const tacPct = totalCapital > 0 ? ((effTacticaTotal / totalCapital) * 100).toFixed(1) : "—";
   const sueloPct = largoPlazoTotal > 0 ? (sueloTotal / largoPlazoTotal * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 }) : "—";
   const conviccionPct = largoPlazoTotal > 0 ? (conviccionTotal / largoPlazoTotal * 100).toLocaleString("es-ES", { maximumFractionDigits: 1 }) : "—";
 

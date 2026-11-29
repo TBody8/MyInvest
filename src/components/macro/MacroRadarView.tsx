@@ -55,22 +55,9 @@ export default function MacroRadarView({
     return (dashboardData?.positions || []).map((p) => cleanTicker(p.ticker).toUpperCase());
   }, [dashboardData?.positions]);
 
-  // Cargar análisis guardado previamente en localStorage
+  // Older recommendations had no verifiable price/analyst provenance.
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const cached = localStorage.getItem("ai_dca_advisor_fitintrade_cache");
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          if (parsed?.recommendation) {
-            setAdvisorData(parsed.recommendation);
-            setSavedAt(parsed.timestamp || null);
-          }
-        } catch {
-          // Ignorar caché corrupta
-        }
-      }
-    }
+    localStorage.removeItem("ai_dca_advisor_fitintrade_cache");
   }, []);
 
   const handleGenerateAdvice = async (shouldOpenDrawer = true) => {
@@ -244,7 +231,7 @@ export default function MacroRadarView({
           <div className="mt-4 pt-3 border-t border-white/[0.04] flex flex-col items-center gap-2">
             <button
               onClick={handleOpenAdvisor}
-              disabled={isAnalyzing}
+              disabled
               className="w-full sm:w-auto flex items-center justify-center gap-2 px-8 py-2.5 rounded-xl bg-gradient-to-r from-amber-500/20 to-amber-400/10 hover:from-amber-500/30 hover:to-amber-400/20 border border-amber-400/40 text-amber-300 font-bold text-xs transition-all active:scale-95 shadow-xl disabled:opacity-50"
             >
               {isAnalyzing ? (
@@ -262,6 +249,9 @@ export default function MacroRadarView({
                 </>
               )}
             </button>
+            <span className="text-[11px] text-zinc-400 text-center">
+              Asistente temporalmente no disponible: faltan datos verificables para fundamentar sus recomendaciones.
+            </span>
 
             {savedAt && (
               <span className="text-[10px] text-zinc-500">

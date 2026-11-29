@@ -4,6 +4,8 @@ import { ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { formatEur, formatPct } from "@/lib/utils";
 
 interface KpiHeaderProps {
+  profitLabel?: string;
+  investedLabel?: string;
   summary?: {
     totalValue: number;
     totalInvested: number;
@@ -16,7 +18,7 @@ interface KpiHeaderProps {
   };
 }
 
-export default function KpiHeader({ summary }: KpiHeaderProps) {
+export default function KpiHeader({ summary, profitLabel = "Beneficio real", investedLabel = "Total invertido" }: KpiHeaderProps) {
   const realProfit = summary?.realProfit ?? 0;
   const realProfitPct = summary?.realProfitPct ?? 0;
   const totalInvested = summary?.totalInvested ?? 0;
@@ -31,7 +33,7 @@ export default function KpiHeader({ summary }: KpiHeaderProps) {
     <section className="pt-2 pb-1">
       {/* Etiqueta sutil */}
       <div className="text-[11px] font-mono tracking-wider uppercase text-zinc-400 mb-1">
-        Beneficio Real
+        {profitLabel}
       </div>
 
       {/* Cifra Héroe de Beneficio Real */}
@@ -84,7 +86,7 @@ export default function KpiHeader({ summary }: KpiHeaderProps) {
 
         <div>
           <div className="text-[10px] uppercase tracking-wider text-zinc-400 mb-0.5">
-            Total Invertido
+            {investedLabel}
           </div>
           <div className="text-base sm:text-lg font-bold text-zinc-300 tabular-nums">
             {formatEur(totalInvested)}

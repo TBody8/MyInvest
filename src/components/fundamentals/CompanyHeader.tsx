@@ -1,23 +1,50 @@
 "use client";
 
-import { useState } from "react";
-import { TrendingUp, TrendingDown, CandlestickChart, Sparkles, Loader2 } from "lucide-react";
-import { CompanyProfile, FundamentalPeriodType } from "@/types/fundamentals";
+import { useEffect, useState } from "react";
+import {
+  TrendingUp,
+  TrendingDown,
+  CandlestickChart,
+  Sparkles,
+  Loader2,
+  Briefcase,
+} from "lucide-react";
+import {
+  CompanyProfile,
+  FundamentalPeriodType,
+  FundamentalSubmenuTab,
+} from "@/types/fundamentals";
+import type { T212Position } from "@/types/trading212";
+import {
+  formatCompactCurrencyEs,
+  formatPercentEs,
+  formatPriceEs,
+} from "@/lib/fundamentalFormat";
 
 interface CompanyHeaderProps {
   profile: CompanyProfile;
   periodType: FundamentalPeriodType;
   onChangePeriod: (period: FundamentalPeriodType) => void;
+  activeTab?: FundamentalSubmenuTab;
+  portfolioPosition?: T212Position | null;
   onOpenTechnicalChart?: () => void;
   onOpenAnalyst?: () => void;
   analystBusy?: boolean;
   analystOpen?: boolean;
 }
 
+const PERIOD_OPTIONS: { id: FundamentalPeriodType; label: string }[] = [
+  { id: "annual", label: "Anual" },
+  { id: "quarterly", label: "Trimestral" },
+  { id: "ttm", label: "TTM" },
+];
+
 export default function CompanyHeader({
   profile,
   periodType,
   onChangePeriod,
+  activeTab,
+  portfolioPosition,
   onOpenTechnicalChart,
   onOpenAnalyst,
   analystBusy,
@@ -25,17 +52,24 @@ export default function CompanyHeader({
 }: CompanyHeaderProps) {
   const [imgError, setImgError] = useState(false);
 
+  useEffect(() => {
+    setImgError(false);
+  }, [profile.ticker, profile.logoUrl]);
+
   const isPositive = (profile.changePercent ?? 0) >= 0;
-  const currencySign = profile.currency === "EUR" ? "€" : profile.currency === "GBP" ? "£" : profile.currency === "USD" ? "$" : `${profile.currency || "N/D"} `;
+  const isValuationTab = activeTab === "valuation";
+  const hasMarketMeta =
+    profile.marketCap != null ||
+    profile.enterpriseValue != null ||
+    !!portfolioPosition;
 
   return (
-    <div className="p-3.5 sm:p-4 rounded-xl bg-[#080b11]/90 border border-white/[0.08] backdrop-blur-md space-y-3 font-mono">
-      {/* 1. Fila Principal: Logo, Nombre, Ticker, Cotización y Botón Gráfico Técnico */}
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3 min-w-0">
-          {/* Logo Oficial de la Compañía */}
-          <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-white/[0.04] border border-white/[0.12] p-1.5 flex items-center justify-center shrink-0 overflow-hidden shadow-md">
-            {!imgError ? (
+    <header className="rounded-xl bg-[#0e131f]/70 border border-white/[0.07] p-4 sm:p-5 space-y-3.5">
+      {/* 1. Fila principal: en móvil apila identidad arriba y precio/acciones debajo; en desktop una sola fila */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-white/[0.04] border border-white/[0.08] p-1.5 flex items-center justify-center shrink-0 overflow-hidden">
+            {!imgError && profile.logoUrl ? (
               <img
                 src={profile.logoUrl}
                 alt={profile.name}
@@ -43,130 +77,194 @@ export default function CompanyHeader({
                 onError={() => setImgError(true)}
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center font-bold text-white text-xs bg-sky-500/20 rounded-lg">
+              <span className="font-mono font-semibold text-xs text-sky-300">
                 {profile.ticker.slice(0, 3)}
-              </div>
+              </span>
             )}
           </div>
 
-          {/* Nombre y Ticker */}
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
+              <h1 className="text-base sm:text-lg font-sans font-semibold text-white tracking-tight break-words">
                 {profile.name}
-              </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-400 font-bold border border-sky-500/20">
+              </h1>
+              <span className="text-[11px] px-2 py-0.5 rounded-md bg-white/[0.05] text-sky-300 font-mono font-medium border border-white/[0.08] tabular-nums shrink-0">
                 {profile.ticker}
               </span>
             </div>
 
-            {/* Chips de Sector e Industria */}
-            <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 font-sans mt-0.5 flex-wrap">
-              <span>{profile.sector}</span>
-              <span className="text-zinc-600">·</span>
-              <span className="text-zinc-300">{profile.industry}</span>
-              {profile.country && (
-                <>
-                  <span className="text-zinc-600">·</span>
-                  <span className="text-zinc-400">{profile.country}</span>
-                </>
+            <div className="flex items-center gap-x-2.5 gap-y-0.5 text-xs text-zinc-400 font-sans mt-1 flex-wrap">
+              {profile.sector && <span>{profile.sector}</span>}
+              {profile.industry && (
+                <span className="text-zinc-300">{profile.industry}</span>
               )}
+              {profile.country && <span>{profile.country}</span>}
             </div>
           </div>
         </div>
 
-        {/* Cotización en Vivo + Botón Discreto Gráfico Técnico */}
-        <div className="flex items-center gap-3 shrink-0 ml-auto">
-        {profile.currentPrice != null && (
-          <div className="flex items-center gap-2">
-            <div className="text-right">
-              <div className="text-base sm:text-lg font-bold text-white tabular-nums">
-                {currencySign}
-                {profile.currentPrice.toLocaleString("es-ES", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
+        {/* Cotización y botones de acción */}
+        <div className="flex items-center justify-between sm:justify-end gap-2.5 w-full sm:w-auto sm:shrink-0 pt-2.5 sm:pt-0 border-t border-white/[0.06] sm:border-t-0">
+          {profile.currentPrice != null && (
+            <div className="text-left sm:text-right sm:pr-1">
+              <div className="text-lg font-mono font-semibold text-white tabular-nums leading-tight">
+                {formatPriceEs(profile.currentPrice, profile.currency)}
               </div>
               {profile.changePercent != null && (
                 <div
-                  className={`text-[11px] font-bold tabular-nums flex items-center justify-end gap-0.5 ${
+                  className={`text-xs font-mono font-medium tabular-nums flex items-center sm:justify-end gap-1 mt-0.5 ${
                     isPositive ? "text-emerald-400" : "text-rose-400"
                   }`}
                 >
-                  {isPositive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                  <span>
-                    {isPositive ? "+" : ""}
-                    {profile.changePercent.toFixed(2)}%
-                  </span>
+                  {isPositive ? (
+                    <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
+                  ) : (
+                    <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{formatPercentEs(profile.changePercent, 2, true)}</span>
                 </div>
               )}
             </div>
+          )}
 
-            {/* Botón Discreto Gráfico Técnico Interactivo (Velas Japonesas) */}
-            {onOpenTechnicalChart && (
-              <button
-                onClick={onOpenTechnicalChart}
-                title="Abrir gráfico técnico con velas japonesas"
-                className="w-8 h-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-sky-500/40 text-zinc-400 hover:text-sky-300 flex items-center justify-center transition-all active:scale-95 group"
-              >
-                <CandlestickChart className="w-4 h-4 group-hover:scale-110 transition-transform" />
-              </button>
-            )}
+          <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+
+          {onOpenTechnicalChart && (
+            <button
+              type="button"
+              onClick={onOpenTechnicalChart}
+              aria-label="Abrir gráfico técnico"
+              title="Abrir gráfico técnico con velas japonesas"
+              className="h-9 w-9 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/[0.16] text-zinc-300 hover:text-white flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+            >
+              <CandlestickChart className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
+
+          {onOpenAnalyst && (
+            <button
+              type="button"
+              onClick={onOpenAnalyst}
+              aria-label="Analizar empresa con IA"
+              aria-haspopup="dialog"
+              aria-expanded={!!analystOpen}
+              aria-busy={!!analystBusy}
+              title="Segunda lectura con IA · al pulsar se envían los datos financieros a Gemini"
+              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-xs font-sans font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                analystOpen
+                  ? "bg-sky-500/15 border-sky-400/40 text-sky-200"
+                  : "bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] hover:border-sky-400/30 text-zinc-200 hover:text-white"
+              }`}
+            >
+              {analystBusy ? (
+                <Loader2
+                  aria-hidden="true"
+                  className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none text-sky-300"
+                />
+              ) : (
+                <Sparkles
+                  aria-hidden="true"
+                  className="w-3.5 h-3.5 text-sky-300"
+                />
+              )}
+              <span className="hidden sm:inline">Analista IA</span>
+              <span className="sm:hidden text-[11px]">IA</span>
+            </button>
+          )}
           </div>
-        )}
-        {onOpenAnalyst && <button type="button" onClick={onOpenAnalyst}
-          aria-label="Analizar empresa con IA" aria-haspopup="dialog" aria-expanded={!!analystOpen} aria-busy={!!analystBusy}
-          title="Segunda lectura con IA · al pulsar se envían los datos financieros a Gemini"
-          className="group grid place-items-center h-11 w-11 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#080b11]">
-          <span className="fundamental-ai-orb relative grid place-items-center h-11 w-11 rounded-full border border-violet-300/30 bg-violet-500/10 text-violet-200 shadow-[0_0_20px_rgba(139,92,246,0.12)] group-hover:bg-violet-500/20 group-hover:border-violet-300/60">
-          {analystBusy ? <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin motion-reduce:animate-none" /> : <Sparkles aria-hidden="true" className="h-5 w-5" />}
-          <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[#151022] border border-violet-300/20 px-1 text-[8px] leading-3">IA</span>
-          </span>
-        </button>}
         </div>
       </div>
 
-      {/* 2. Selector Temporal Compacto (Sin Emojis, Estilo Institucional) */}
-      <div className="pt-2 border-t border-white/[0.04] flex items-center justify-between flex-wrap gap-2 text-xs">
-        <span className="text-[10px] uppercase font-bold text-zinc-500 tracking-wider">
-          Periodo de Análisis
-        </span>
+      {/* 2. Metadatos de capitalización y posición en cartera + selector de período */}
+      <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center flex-wrap gap-x-4 gap-y-1.5 text-xs">
+          {hasMarketMeta ? (
+            <>
+              {profile.marketCap != null && (
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-sans text-[11px] text-zinc-400">
+                    Cap. bursátil
+                  </span>
+                  <span className="font-mono font-medium text-zinc-100 tabular-nums">
+                    {formatCompactCurrencyEs(profile.marketCap, profile.currency)}
+                  </span>
+                </div>
+              )}
 
-        <div className="inline-flex items-center p-0.5 rounded-lg bg-white/[0.03] border border-white/[0.08] text-[11px]">
-          <button
-            onClick={() => onChangePeriod("annual")}
-            className={`px-3 py-1 rounded-md transition-all ${
-              periodType === "annual"
-                ? "bg-sky-500/20 text-sky-300 border border-sky-500/30 font-bold shadow-sm"
-                : "text-zinc-400 hover:text-white"
+              {profile.enterpriseValue != null && (
+                <div className="flex items-baseline gap-1.5">
+                  <span className="font-sans text-[11px] text-zinc-400">
+                    Valor empresa
+                  </span>
+                  <span className="font-mono font-medium text-zinc-100 tabular-nums">
+                    {formatCompactCurrencyEs(
+                      profile.enterpriseValue,
+                      profile.currency
+                    )}
+                  </span>
+                </div>
+              )}
+
+              {portfolioPosition && (
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-sans text-emerald-300">
+                  <Briefcase className="w-3 h-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    En cartera
+                    {portfolioPosition.weightPct != null && (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <span className="font-mono tabular-nums">
+                          {formatPercentEs(portfolioPosition.weightPct, 1)}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="font-sans text-[11px] text-zinc-400">
+              Período de cuentas
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5 ml-auto">
+          {isValuationTab && (
+            <span className="text-[11px] font-sans text-zinc-400">
+              Múltiplos anuales
+            </span>
+          )}
+
+          <div
+            role="group"
+            aria-label="Período de análisis"
+            className={`inline-flex items-center p-0.5 rounded-lg bg-white/[0.03] border border-white/[0.07] transition-opacity ${
+              isValuationTab ? "opacity-55" : ""
             }`}
           >
-            Anual
-          </button>
-
-          <button
-            onClick={() => onChangePeriod("quarterly")}
-            className={`px-3 py-1 rounded-md transition-all ${
-              periodType === "quarterly"
-                ? "bg-sky-500/20 text-sky-300 border border-sky-500/30 font-bold shadow-sm"
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            Trimestral
-          </button>
-
-          <button
-            onClick={() => onChangePeriod("ttm")}
-            className={`px-3 py-1 rounded-md transition-all ${
-              periodType === "ttm"
-                ? "bg-sky-500/20 text-sky-300 border border-sky-500/30 font-bold shadow-sm"
-                : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            TTM
-          </button>
+            {PERIOD_OPTIONS.map((option) => {
+              const isActive = periodType === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => onChangePeriod(option.id)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-sans font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
+                    isActive
+                      ? "bg-white/[0.1] text-white"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
-    </div>
+    </header>
   );
 }

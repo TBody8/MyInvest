@@ -198,7 +198,9 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
     const totalCurrentVal = totalPortfolioValue;
     const effectiveDeposit = Math.max(0, depositAmount || 0);
     const newTotalVal = totalCurrentVal + effectiveDeposit;
-    const sumT = totalTargetPct > 0 ? totalTargetPct : 100;
+    // Targets are absolute portfolio weights. A total below 100% means
+    // intentionally held cash; normalize only an over-allocated plan.
+    const scale = totalTargetPct > 100 ? 100 / totalTargetPct : 1;
 
     let items = validPositions.map((pos) => {
       const ticker = cleanTicker(pos.ticker);
@@ -206,7 +208,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
       const curVal = pos.currentValue || 0;
       const curPct = totalCurrentVal > 0 ? (curVal / totalCurrentVal) * 100 : 0;
       const rawTargetPct = targets[ticker] ?? 0;
-      const targetPct = (rawTargetPct / sumT) * 100;
+       const targetPct = rawTargetPct * scale;
       const drift = curPct - targetPct;
 
       const targetVal = (targetPct / 100) * newTotalVal;
@@ -255,6 +257,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
       const totalEligibleShortfall = eligibleUnderweights.reduce((acc, it) => acc + it.shortfall, 0);
 
       if (totalEligibleShortfall > 0 && effectiveDeposit > 0) {
+        const allocatable = Math.min(effectiveDeposit, totalEligibleShortfall);
         items = items.map((it) => {
           if (!it.isEligibleForCash || it.shortfall <= 0) {
             return {
@@ -266,7 +269,7 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
           }
 
           // Asignación de capital
-          const rawOrder = (it.shortfall / totalEligibleShortfall) * effectiveDeposit;
+          const rawOrder = (it.shortfall / totalEligibleShortfall) * allocatable;
           const order = Math.round(rawOrder * 100) / 100;
           assignedCash += order;
           const finalVal = it.currentValue + order;

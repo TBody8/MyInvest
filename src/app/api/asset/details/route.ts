@@ -1,12 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { execFile } from "child_process";
-import { promisify } from "util";
-import path from "path";
 import { getLiveEurUsdRate, getEurConversionRate, resolveMarketSymbol } from "@/lib/quotes";
 
 export const dynamic = "force-dynamic";
-
-const execAsync = promisify(execFile);
 
 interface OHLCItem {
   timestamp: number;
@@ -40,9 +35,6 @@ interface AssetStats {
     source: string;
   } | null;
 }
-
-const statsCache = new Map<string, { stats: AssetStats; timestamp: number }>();
-const STATS_TTL = 2 * 60 * 60 * 1000; // 2 horas de caché
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams } = new URL(request.url);
@@ -159,7 +151,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
 
     // 2. Obtener estadísticas fundamentales (con caché en memoria)
-    let stats: AssetStats = {
+    const stats: AssetStats = {
       ticker: rawTicker,
       symbol: querySymbol,
       name: meta?.shortName || meta?.longName || rawTicker,
@@ -167,46 +159,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       fiftyTwoWeekLow: meta?.fiftyTwoWeekLow ? Number(meta.fiftyTwoWeekLow.toFixed(2)) : null,
       marketCap: null,
       targetMeanPrice: null,
-      recommendation: "Hold",
+      recommendation: "N/D",
       forwardPE: null,
       beta: null,
     };
 
-    const cachedStats = statsCache.get(querySymbol);
-    if (cachedStats && Date.now() - cachedStats.timestamp < STATS_TTL) {
-      stats = cachedStats.stats;
-    } else {
-      try {
-        const scriptPath = path.join(process.cwd(), ".opencode/skills/yfinance/get_asset_fundamentals.py");
-        const { stdout } = await execAsync("python", [scriptPath, querySymbol], { timeout: 15000 });
-        const parsed = JSON.parse(stdout.trim());
-        if (!parsed.error) {
-          const tech = parsed.technicalLevels;
-          stats = {
-            ...stats,
-            targetMeanPrice: parsed.targetMeanPrice ? Number(parsed.targetMeanPrice.toFixed(2)) : null,
-            recommendation: parsed.recommendation || "N/A",
-            forwardPE: parsed.forwardPE || null,
-      beta: parsed.beta ?? null,
-            fiftyTwoWeekHigh: parsed.fiftyTwoWeekHigh ? Number(parsed.fiftyTwoWeekHigh.toFixed(2)) : stats.fiftyTwoWeekHigh,
-            fiftyTwoWeekLow: parsed.fiftyTwoWeekLow ? Number(parsed.fiftyTwoWeekLow.toFixed(2)) : stats.fiftyTwoWeekLow,
-            marketCap: parsed.marketCap || null,
-            sma50: parsed.sma50 ? Number(parsed.sma50.toFixed(2)) : null,
-            sma200: parsed.sma200 ? Number(parsed.sma200.toFixed(2)) : null,
-            technicalLevels: tech ? {
-              support: tech.support ? Number(tech.support.toFixed(2)) : null,
-              resistance: tech.resistance ? Number(tech.resistance.toFixed(2)) : null,
-              sma50: tech.sma50 ? Number(tech.sma50.toFixed(2)) : null,
-              sma200: tech.sma200 ? Number(tech.sma200.toFixed(2)) : null,
-              source: tech.source,
-            } : null,
-          };
-          statsCache.set(querySymbol, { stats, timestamp: Date.now() });
-        }
-      } catch {
-        // Fallback a metadatos de Yahoo Chart
-      }
-    }
+    // The old optional Python script lived under .opencode/, outside the
+    // deployable app. Do not silently label missing analyst data as "Hold".
 
     const currentPrice = candles.length > 0
       ? candles[candles.length - 1].close

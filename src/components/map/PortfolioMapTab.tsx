@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { T212Position, BrokerFilter } from "@/types/trading212";
 import { formatEur, cleanTicker, isETF } from "@/lib/utils";
+import { positionCapital } from "@/lib/capitalWeight";
 import PortfolioOrbitVisor2D from "./PortfolioOrbitVisor2D";
 import {
   PieChart,
@@ -28,7 +29,7 @@ import {
 
 interface PortfolioMapTabProps {
   positions: T212Position[];
-  totalValue: number;
+  totalInvested: number;
   currentBroker: BrokerFilter;
   onSelectAsset?: (pos: T212Position) => void;
 }
@@ -38,7 +39,7 @@ type ViewMode = "visor2d" | "blocks";
 
 export default function PortfolioMapTab({
   positions = [],
-  totalValue = 0,
+  totalInvested = 0,
   currentBroker,
   onSelectAsset,
 }: PortfolioMapTabProps) {
@@ -124,10 +125,9 @@ export default function PortfolioMapTab({
       }
     });
 
-    const sVal = suelo.reduce((sum, p) => sum + (p.currentValue || (p.currentPrice || 0) * (p.quantity || 0)), 0);
-    const cVal = conv.reduce((sum, p) => sum + (p.currentValue || (p.currentPrice || 0) * (p.quantity || 0)), 0);
-    const tVal = tac.reduce((sum, p) => sum + (p.currentValue || (p.currentPrice || 0) * (p.quantity || 0)), 0);
-    const uVal = unclass.reduce((sum, p) => sum + (p.currentValue || (p.currentPrice || 0) * (p.quantity || 0)), 0);
+    const sVal = suelo.reduce((sum, p) => sum + positionCapital(p), 0);
+    const cVal = conv.reduce((sum, p) => sum + positionCapital(p), 0);
+    const tVal = tac.reduce((sum, p) => sum + positionCapital(p), 0);
 
     // Si hay simulación activa (+50, +100, +200):
     // 80% va a Bolsa 1 (Largo Plazo): 60% Suelo / 20% Convicción
@@ -140,7 +140,7 @@ export default function PortfolioMapTab({
     const effConvTotal = cVal + simConv;
     const effLpTotal = effSueloTotal + effConvTotal;
     const effTacTotal = tVal + simTac;
-    const effTotal = effLpTotal + effTacTotal + uVal;
+    const effTotal = totalInvested + simulationAmount;
 
     const lpPct = effTotal > 0 ? Number(((effLpTotal / effTotal) * 100).toFixed(1)) : 0;
     const tacPct = effTotal > 0 ? Number(((effTacTotal / effTotal) * 100).toFixed(1)) : 0;
@@ -164,7 +164,7 @@ export default function PortfolioMapTab({
       sueloPctInLargoPlazo: sInLp,
       conviccionPctInLargoPlazo: cInLp,
     };
-  }, [positions, customClassifications, simulationAmount]);
+  }, [positions, customClassifications, simulationAmount, totalInvested]);
 
   return (
     <div className="space-y-4 font-mono text-zinc-100 select-none animate-in fade-in duration-150">
@@ -178,7 +178,7 @@ export default function PortfolioMapTab({
             </h2>
           </div>
           <p className="text-[10px] text-zinc-500 font-sans mt-0.5">
-            Dos bolsas · Porcentajes actuales; Suelo y Convicción se expresan sobre el largo plazo
+             Pesos según capital aportado, no cotización · Suelo y Convicción se expresan sobre el largo plazo
           </p>
         </div>
 
@@ -253,6 +253,9 @@ export default function PortfolioMapTab({
             )}
           </div>
         </div>
+        <p className="w-full text-[10px] text-zinc-500">
+          El efectivo aún no asignado a posiciones no aparece como activo; los pesos pueden no sumar 100 %.
+        </p>
       </div>
 
       {/* 2. BARRA DE AVISO: ACCIONES PENDIENTES DE ASIGNAR (Si las hubiera) */}
@@ -288,7 +291,7 @@ export default function PortfolioMapTab({
       {viewMode === "visor2d" ? (
         <PortfolioOrbitVisor2D
           positions={positions}
-          totalValue={effectiveTotal}
+           totalCapital={effectiveTotal}
           sueloPositions={sueloPositions}
           conviccionPositions={conviccionPositions}
           tacticaPositions={tacticaPositions}
@@ -355,7 +358,7 @@ export default function PortfolioMapTab({
           <div className="p-3 rounded-xl bg-gradient-to-r from-white/[0.03] to-white/[0.01] border border-white/[0.08] flex items-center justify-between text-xs">
             <div className="flex items-center gap-2">
               <div className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span className="font-bold text-zinc-200">PATRIMONIO TOTAL EN MERCADOS:</span>
+               <span className="font-bold text-zinc-200">CAPITAL TOTAL APORTADO:</span>
               <span className="text-sm font-bold text-white tabular-nums">{formatEur(effectiveTotal)}</span>
               {simulationAmount > 0 && (
                 <span className="text-[10px] text-amber-300 font-bold bg-amber-400/10 px-1.5 py-0.2 rounded border border-amber-400/20">
@@ -380,7 +383,7 @@ export default function PortfolioMapTab({
                       <span className="w-2 h-2 rounded-full bg-sky-400" />
                       <span className="font-bold text-sm text-white">Bolsa 1: Inversión a Largo Plazo</span>
                       <span className="text-[10px] px-2 py-0.5 rounded bg-sky-500/10 text-sky-300 border border-sky-500/20 font-bold">
-                        {largoPlazoPct}% de Cartera
+                         {largoPlazoPct}% del capital aportado
                       </span>
                     </div>
                     <p className="text-[10px] text-zinc-400 font-sans mt-0.5">
@@ -390,7 +393,7 @@ export default function PortfolioMapTab({
 
                   <div className="text-right">
                     <span className="text-sm font-bold text-white tabular-nums">{formatEur(largoPlazoTotal)}</span>
-                    <span className="text-[9px] text-zinc-500 block">Peso actual sobre la cartera</span>
+                     <span className="text-[9px] text-zinc-500 block">Capital en posiciones</span>
                   </div>
                 </div>
 
@@ -441,8 +444,8 @@ export default function PortfolioMapTab({
                       <div className="space-y-1.5">
                         {sueloPositions.map((pos) => {
                           const clean = cleanTicker(pos.ticker);
-                          const val = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
-                          const weight = effectiveTotal > 0 ? ((val / effectiveTotal) * 100).toFixed(1) : "0.0";
+                           const val = positionCapital(pos);
+                           const weight = effectiveTotal > 0 ? ((val / effectiveTotal) * 100).toFixed(1) : "N/D";
                           return (
                             <div
                               key={`suelo-${clean}`}
@@ -485,8 +488,8 @@ export default function PortfolioMapTab({
                       <div className="space-y-1.5">
                         {conviccionPositions.map((pos) => {
                           const clean = cleanTicker(pos.ticker);
-                          const val = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
-                          const weightNum = effectiveTotal > 0 ? (val / effectiveTotal) * 100 : 0;
+                           const val = positionCapital(pos);
+                           const weightNum = effectiveTotal > 0 ? (val / effectiveTotal) * 100 : 0;
                           const isNearLimit = weightNum >= 8 && weightNum <= 10;
                           const isOverLimit = weightNum > 10;
 
@@ -538,7 +541,7 @@ export default function PortfolioMapTab({
                       <span className="font-bold text-sm text-white">Bolsa 2: Táctica / Swing</span>
                     </div>
                     <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-bold mt-1 inline-block">
-                      {tacticaPct}% de Cartera
+                       {tacticaPct}% del capital aportado
                     </span>
                   </div>
 
@@ -558,8 +561,8 @@ export default function PortfolioMapTab({
                 <div className="space-y-1.5">
                   {tacticaPositions.map((pos) => {
                     const clean = cleanTicker(pos.ticker);
-                    const val = pos.currentValue || (pos.currentPrice || 0) * (pos.quantity || 0);
-                    const weight = effectiveTotal > 0 ? ((val / effectiveTotal) * 100).toFixed(1) : "0.0";
+                     const val = positionCapital(pos);
+                     const weight = effectiveTotal > 0 ? ((val / effectiveTotal) * 100).toFixed(1) : "N/D";
 
                     return (
                       <div

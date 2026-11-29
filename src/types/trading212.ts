@@ -13,6 +13,7 @@ export interface ChartViewOption {
 
 // Account Summary
 export interface T212AccountSummary {
+  demoData?: true;
   cash: {
     free: number;
     total: number;
@@ -28,6 +29,7 @@ export interface T212AccountSummary {
 
 // Position item
 export interface T212Position {
+  demoData?: true;
   ticker: string;
   quantity: number;
   averagePrice: number;
@@ -41,6 +43,7 @@ export interface T212Position {
   currentValue?: number;
   returnPct?: number;
   weightPct?: number;
+  capitalWeightPct?: number;
   name?: string;
   broker?: 'T212' | 'REVOLUT';
   nextEarningsDate?: string;
@@ -50,6 +53,7 @@ export interface T212Position {
 
 // Cash Transaction
 export interface T212Transaction {
+  demoData?: true;
   id: string;
   dateTime: string;
   type: 'DEPOSIT' | 'WITHDRAW' | 'INTEREST' | string;
@@ -59,6 +63,7 @@ export interface T212Transaction {
 
 // Historical Chart Point
 export interface ChartPoint {
+  estimated?: boolean;
   timestamp?: number;
   date: string;
   fullDate: string;
@@ -126,6 +131,8 @@ export interface DashboardData {
   chartData: Record<Timeframe, ChartPoint[]>;
   heatmap: HeatmapMonth[];
   transactions: T212Transaction[];
+  tradeActivity?: ChartEvent[];
+  tradeActivityNotice?: string;
   isDemoData: boolean;
   lastUpdated: string;
   broker: BrokerFilter;

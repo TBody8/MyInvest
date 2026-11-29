@@ -1,6 +1,6 @@
 import type { FundamentalPeriodType } from "./fundamentals";
 
-export type AnalysisAction = "analyze" | "chat" | "review";
+export type AnalysisAction = "analyze" | "chat" | "review" | "quiz" | "grade_quiz";
 export type Evidence = {
   id: string;
   label: string;
@@ -26,7 +26,12 @@ export type AnalysisStatement = {
   evidenceIds: string[];
 };
 export type SectionKey = "fortalezas" | "riesgos" | "comprobar" | "limites"
-  | "respaldado" | "sin_demostrar" | "contradicciones" | "omisiones" | "mejoras" | "respuesta";
+  | "respaldado" | "sin_demostrar" | "contradicciones" | "omisiones" | "mejoras" | "respuesta"
+  | "preguntas" | "aciertos" | "correcciones";
+export type QuizSubmission = {
+  questions: string[];
+  answers: string[];
+};
 export type AnalysisAnswer = {
   summary: AnalysisStatement;
   sections: Array<{ key: SectionKey; items: AnalysisStatement[] }>;
@@ -38,6 +43,7 @@ export type SavedThesis = {
 export type AnalysisTurn = {
   action: AnalysisAction;
   question?: string;
+  quizSubmission?: QuizSubmission;
   answer: AnalysisAnswer;
   createdAt: string;
 };

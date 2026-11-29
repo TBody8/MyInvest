@@ -1,128 +1,334 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Legend, ResponsiveContainer, ReferenceLine } from "recharts";
+import { useMemo, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  formatCompactCurrencyEs,
+  formatPercentEs,
+} from "@/lib/fundamentalFormat";
 import type { FundamentalHistoryPoint } from "@/types/fundamentals";
 
-export default function CapexChart({ history, currency }: { history: FundamentalHistoryPoint[]; currency: string }) {
-  const [view, setView] = useState<"amount" | "intensity" | "quality">("amount");
-  const [pressedIndex, setPressedIndex] = useState<number | null>(null);
-  const tooltipId = useId();
-  const chartRef = useRef<HTMLDivElement>(null);
-  const pointer = useRef<number | null>(null);
-  const focusIndex = useRef(0);
-  const release = () => { pointer.current = null; setPressedIndex(null); };
-  useEffect(() => {
-    const hide = () => { pointer.current = null; setPressedIndex(null); };
-    window.addEventListener("pointerup", hide);
-    window.addEventListener("pointercancel", hide);
-    window.addEventListener("blur", hide);
-    document.addEventListener("visibilitychange", hide);
-    return () => {
-      window.removeEventListener("pointerup", hide);
-      window.removeEventListener("pointercancel", hide);
-      window.removeEventListener("blur", hide);
-      document.removeEventListener("visibilitychange", hide);
-    };
-  }, []);
-  const data = history.map(p => ({
-    period: p.period,
-    capex: p.capex ?? null,
-    ocf: p.operatingCashFlow ?? null,
-    fcf: p.freeCashFlow ?? null,
-    profit: p.netIncome ?? null,
-    intensity: p.capex != null && p.revenue != null && p.revenue > 0 ? p.capex / p.revenue * 100 : null,
-  }));
-  const keys = view === "intensity" ? ["intensity"] : view === "quality" ? ["profit", "ocf"] : ["ocf", "capex", "fcf"];
-  const available = data.some(row => keys.some(key => row[key as keyof typeof row] != null));
-  const format = (n: number) => view === "intensity"
-    ? `${n.toLocaleString("es-ES", { maximumFractionDigits: 1 })}%`
-    : `${n.toLocaleString("es-ES", { notation: "compact", maximumFractionDigits: 2 })} ${currency}`;
-  const labels: Record<string, string> = { capex: "CapEx (desembolso)", ocf: "Flujo operativo", fcf: "Flujo libre", profit: "Beneficio neto", intensity: "CapEx / ingresos" };
-  const selectAt = (clientX: number) => {
-    const bounds = chartRef.current?.getBoundingClientRect();
-    if (!bounds || !data.length) return;
-    const index = Math.max(0, Math.min(data.length - 1,
-      Math.floor((clientX - bounds.left - 66) / Math.max(1, bounds.width - 78) * data.length)));
-    focusIndex.current = index;
-    setPressedIndex(index);
-  };
-  const cells = data.map((_, index) => <Cell key={index} fillOpacity={pressedIndex === null || pressedIndex === index ? 1 : 0.65} />);
-  const selected = pressedIndex === null ? null : data[pressedIndex];
-  return <section aria-label="Evolución del CapEx y calidad del beneficio" className="rounded-xl border border-white/10 bg-white/[0.02] p-4 space-y-3">
-    <h2 className="text-sm font-semibold">Inversión y generación de efectivo</h2>
-    <div role="group" aria-label="Métrica de inversión" className="flex flex-wrap gap-2">
-      {([["amount", "Caja y CapEx"], ["intensity", "CapEx / ingresos"], ["quality", "Beneficio vs. caja"]] as const).map(([key, label]) =>
-        <button key={key} aria-pressed={view === key} onClick={() => { release(); setView(key); }}
-          className={`rounded-lg border px-3 py-1.5 text-xs ${view === key ? "border-sky-400/40 bg-sky-500/10 text-sky-200" : "border-white/10 text-zinc-400"}`}>{label}</button>)}
-    </div>
-    <p className="text-[11px] text-zinc-500">{view === "intensity" ? "Porcentaje de ingresos" : `Importes en ${currency} · Escala abreviada`}</p>
-    {available ? <div ref={chartRef} className="h-64 w-full min-w-0 relative outline-none focus-visible:ring-1 focus-visible:ring-sky-400/30 rounded-lg select-none"
-      tabIndex={0} role="group" aria-label="Gráfico de inversión. Mantén pulsado para ver valores; con teclado usa flechas y mantén Espacio."
-      aria-describedby={selected ? tooltipId : undefined}
-      style={{ touchAction: "pan-y" }}
-      onContextMenu={e => e.preventDefault()}
-      onPointerDown={e => {
-        if (e.button !== 0 || !e.isPrimary) return;
-        pointer.current = e.pointerId;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        selectAt(e.clientX);
-      }}
-      onPointerMove={e => { if (pointer.current === e.pointerId) selectAt(e.clientX); }}
-      onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release} onBlur={release}
-      onKeyDown={e => {
-        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-          e.preventDefault();
-          focusIndex.current = Math.max(0, Math.min(data.length - 1, focusIndex.current + (e.key === "ArrowRight" ? 1 : -1)));
-          if (pressedIndex !== null) setPressedIndex(focusIndex.current);
-        }
-        if (e.key === " " || e.key === "Enter") { e.preventDefault(); setPressedIndex(focusIndex.current); }
-        if (e.key === "Escape") release();
-      }}
-      onKeyUp={e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); release(); } }}>
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 12, right: 12, left: 8, bottom: 6 }}>
-          <CartesianGrid stroke="#ffffff0a" vertical={false} />
-          <XAxis dataKey="period" tick={{ fontSize: 10, fill: "#a1a1aa" }} minTickGap={18} />
-          <YAxis tickFormatter={n => view === "intensity" ? `${n}%` : Number(n).toLocaleString("es-ES", { notation: "compact" })}
-            tick={{ fontSize: 10, fill: "#a1a1aa" }} width={58} />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
-          <ReferenceLine y={0} stroke="#ffffff30" />
-          {view === "intensity" && <Bar dataKey="intensity" name="CapEx / ingresos" fill="#fbbf24" radius={[3, 3, 0, 0]}>{cells}</Bar>}
-          {view === "quality" && <Bar dataKey="profit" name="Beneficio neto" fill="#a78bfa" radius={[3, 3, 0, 0]}>{cells}</Bar>}
-          {view === "amount" && <Bar dataKey="capex" name="CapEx (desembolso)" fill="#fbbf24" radius={[3, 3, 0, 0]}>{cells}</Bar>}
-          {view !== "intensity" && <Bar dataKey="ocf" name="Flujo operativo" fill="#34d399" radius={[3, 3, 0, 0]}>{cells}</Bar>}
-          {view === "amount" && <Bar dataKey="fcf" name="Flujo libre" fill="#38bdf8" radius={[3, 3, 0, 0]}>{cells}</Bar>}
-        </BarChart>
-      </ResponsiveContainer>
-      {selected && <div id={tooltipId} role="tooltip" className="absolute top-2 right-2 max-w-[calc(100%-1rem)] pointer-events-none rounded-xl border border-white/10 bg-[#0c1322]/95 shadow-lg px-3 py-2 text-xs space-y-1">
-        <p className="text-zinc-200 font-medium">{selected.period}</p>
-        {keys.map(key => {
-          const value = selected[key as keyof typeof selected];
-          return <p key={key} className="text-zinc-300">{labels[key]}: <span className="text-white tabular-nums">{typeof value === "number" ? format(value) : "—"}</span></p>;
-        })}
-      </div>}
-    </div> : <p className="text-xs text-zinc-400">Sin datos publicados suficientes para esta comparación.</p>}
-    {available && <details className="text-xs">
-      <summary className="cursor-pointer text-sky-200">Ver datos por período</summary>
-      <div className="overflow-x-auto mt-2">
-        <table className="w-full text-left whitespace-nowrap">
-          <caption className="sr-only">Datos del gráfico de inversión y caja</caption>
-          <thead className="text-zinc-400"><tr><th className="p-2">Período</th>{keys.map(key =>
-            <th key={key} className="p-2">{{ capex: "CapEx", ocf: "Flujo operativo", fcf: "Flujo libre", profit: "Beneficio neto", intensity: "CapEx / ingresos" }[key]}</th>)}</tr></thead>
-          <tbody>{data.map((row, i) => <tr key={`${row.period}-${i}`} className="border-t border-white/10">
-            <th className="p-2 font-normal">{row.period}</th>
-            {keys.map(key => {
-              const value = row[key as keyof typeof row];
-              return <td key={key} className="p-2 tabular-nums">{typeof value === "number" ? format(value) : "—"}</td>;
+type CapexView = "amount" | "intensity" | "quality";
+
+interface CapexChartProps {
+  history: FundamentalHistoryPoint[];
+  currency: string;
+}
+
+const VIEW_MODES: { id: CapexView; label: string }[] = [
+  { id: "amount", label: "Caja y CapEx" },
+  { id: "intensity", label: "CapEx / ingresos" },
+  { id: "quality", label: "Beneficio vs. caja" },
+];
+
+const SERIES_LABELS: Record<string, string> = {
+  capex: "CapEx (desembolso)",
+  ocf: "Flujo operativo",
+  fcf: "Flujo libre",
+  profit: "Beneficio neto",
+  intensity: "CapEx / ingresos",
+};
+
+const TABLE_HEADERS: Record<string, string> = {
+  capex: "CapEx",
+  ocf: "Flujo operativo",
+  fcf: "Flujo libre",
+  profit: "Beneficio neto",
+  intensity: "CapEx / ingresos",
+};
+
+export default function CapexChart({ history, currency }: CapexChartProps) {
+  const [view, setView] = useState<CapexView>("amount");
+
+  const data = useMemo(
+    () =>
+      history.map((p) => ({
+        period: p.period,
+        capex: p.capex ?? null,
+        ocf: p.operatingCashFlow ?? null,
+        fcf: p.freeCashFlow ?? null,
+        profit: p.netIncome ?? null,
+        intensity:
+          p.capex != null && p.revenue != null && p.revenue > 0
+            ? (p.capex / p.revenue) * 100
+            : null,
+      })),
+    [history],
+  );
+
+  const keys = useMemo(
+    () =>
+      view === "intensity"
+        ? (["intensity"] as const)
+        : view === "quality"
+          ? (["profit", "ocf"] as const)
+          : (["ocf", "capex", "fcf"] as const),
+    [view],
+  );
+
+  const available = useMemo(
+    () => data.some((row) => keys.some((key) => row[key] != null)),
+    [data, keys],
+  );
+
+  const formatValue = (n: number | null | undefined) =>
+    view === "intensity"
+      ? formatPercentEs(n, 1)
+      : formatCompactCurrencyEs(n, currency, 2);
+
+  const formatAxisTick = (n: number) =>
+    view === "intensity"
+      ? `${n}%`
+      : formatCompactCurrencyEs(n, currency, 1);
+
+  return (
+    <section
+      aria-label="Inversión y generación de efectivo"
+      className="rounded-xl border border-white/[0.07] bg-[#0e131f]/70 p-4 sm:p-5 space-y-4 font-sans"
+    >
+      {/* Cabecera y modos en una sola fila scrollable */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-white/[0.06]">
+        <h2 className="text-sm font-semibold text-white">
+          Inversión y generación de efectivo
+        </h2>
+
+        <div className="relative max-w-full sm:max-w-none">
+          <div
+            role="tablist"
+            aria-label="Modo del gráfico de inversión"
+            className="flex items-center gap-1 overflow-x-auto no-scrollbar pr-6 sm:pr-0"
+          >
+            {VIEW_MODES.map((mode) => {
+              const selected = view === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setView(mode.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
+                    selected
+                      ? "bg-sky-500/15 text-sky-200 border border-sky-400/30"
+                      : "text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.04]"
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              );
             })}
-          </tr>)}</tbody>
-        </table>
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[#0e131f] to-transparent sm:hidden"
+          />
+        </div>
       </div>
-    </details>}
-    <p className="text-xs text-zinc-400 leading-relaxed">{view === "quality"
-      ? "El flujo operativo mide efectivo antes de invertir en activos de capital. Puede diferir del beneficio por amortizaciones, cobros, pagos y otras partidas."
-      : view === "intensity" ? "Proporción de ingresos dedicada al CapEx. Compárala con años anteriores y empresas de la misma industria, no con un umbral universal."
-      : "CapEx se muestra como desembolso positivo. Flujo libre ≈ flujo operativo − CapEx; puede diferir por definiciones del proveedor. No incluye necesariamente adquisiciones ni toda la inversión en I+D."}</p>
-  </section>;
+
+      <p className="text-[11px] text-zinc-400">
+        {view === "intensity"
+          ? "Porcentaje sobre ingresos publicados"
+          : `Importes publicados en ${currency} · Escala abreviada`}
+      </p>
+
+      {available ? (
+        <div className="w-full min-h-[240px] min-w-0">
+          <ResponsiveContainer width="100%" height={240} minWidth={0}>
+            <BarChart
+              data={data}
+              margin={{ top: 10, right: 8, left: 0, bottom: 4 }}
+              barGap={4}
+              barCategoryGap="20%"
+            >
+              <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <XAxis
+                dataKey="period"
+                tick={{ fontSize: 11, fill: "#a1a1aa" }}
+                axisLine={false}
+                tickLine={false}
+                minTickGap={14}
+              />
+              <YAxis
+                width={60}
+                tick={{ fontSize: 11, fill: "#a1a1aa" }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={(n) => formatAxisTick(Number(n))}
+              />
+              <ReferenceLine y={0} stroke="rgba(255,255,255,0.2)" />
+              <Tooltip
+                cursor={{ fill: "rgba(255,255,255,0.04)" }}
+                content={({ active, payload, label }) => {
+                  if (!active || !payload?.length) return null;
+                  return (
+                    <div className="rounded-lg border border-white/[0.1] bg-[#080b11]/95 px-3 py-2 shadow-xl text-xs space-y-1.5">
+                      <p className="font-semibold text-white font-mono tabular-nums">
+                        {label}
+                      </p>
+                      <div className="space-y-1">
+                        {payload.map((entry) => {
+                          const key = String(entry.dataKey ?? "");
+                          const val =
+                            typeof entry.value === "number" ? entry.value : null;
+                          return (
+                            <div
+                              key={key}
+                              className="flex items-center justify-between gap-4"
+                            >
+                              <span className="inline-flex items-center gap-1.5 text-zinc-300">
+                                <span
+                                  className="w-2 h-2 rounded-sm shrink-0"
+                                  style={{ backgroundColor: entry.color }}
+                                  aria-hidden="true"
+                                />
+                                <span>{SERIES_LABELS[key] || entry.name}</span>
+                              </span>
+                              <span className="font-mono tabular-nums font-semibold text-white">
+                                {formatValue(val)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                }}
+              />
+              <Legend
+                wrapperStyle={{ fontSize: 11, paddingTop: 6 }}
+                iconType="square"
+                iconSize={8}
+              />
+
+              {view === "intensity" && (
+                <Bar
+                  dataKey="intensity"
+                  name="CapEx / ingresos"
+                  fill="#fbbf24"
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={32}
+                  isAnimationActive={false}
+                />
+              )}
+
+              {view === "quality" && (
+                <Bar
+                  dataKey="profit"
+                  name="Beneficio neto"
+                  fill="#94a3b8"
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={28}
+                  isAnimationActive={false}
+                />
+              )}
+
+              {view !== "intensity" && (
+                <Bar
+                  dataKey="ocf"
+                  name="Flujo operativo"
+                  fill="#34d399"
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={28}
+                  isAnimationActive={false}
+                />
+              )}
+
+              {view === "amount" && (
+                <Bar
+                  dataKey="capex"
+                  name="CapEx (desembolso)"
+                  fill="#fbbf24"
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={28}
+                  isAnimationActive={false}
+                />
+              )}
+
+              {view === "amount" && (
+                <Bar
+                  dataKey="fcf"
+                  name="Flujo libre"
+                  fill="#38bdf8"
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={28}
+                  isAnimationActive={false}
+                />
+              )}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      ) : (
+        <p className="text-xs text-zinc-400 py-8 text-center">
+          Sin datos publicados suficientes para esta comparación.
+        </p>
+      )}
+
+      {available && (
+        <details className="text-xs text-zinc-400">
+          <summary className="cursor-pointer text-zinc-300 hover:text-white transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60">
+            Ver datos por período
+          </summary>
+          <div className="overflow-x-auto mt-2.5">
+            <table className="w-full text-left whitespace-nowrap border-collapse text-xs">
+              <caption className="sr-only">
+                Datos del gráfico de inversión y caja
+              </caption>
+              <thead>
+                <tr className="border-b border-white/[0.07] text-zinc-400">
+                  <th className="py-2 pr-3 font-medium">Período</th>
+                  {keys.map((key) => (
+                    <th key={key} className="py-2 px-2 text-right font-medium">
+                      {TABLE_HEADERS[key]}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {data.map((row, i) => (
+                  <tr
+                    key={`${row.period}-${i}`}
+                    tabIndex={0}
+                    className="hover:bg-white/[0.02] focus-visible:outline-none focus-visible:bg-white/[0.04]"
+                  >
+                    <th className="py-2 pr-3 font-normal font-mono tabular-nums text-zinc-300">
+                      {row.period}
+                    </th>
+                    {keys.map((key) => {
+                      const value = row[key];
+                      return (
+                        <td
+                          key={key}
+                          className="py-2 px-2 text-right font-mono tabular-nums text-zinc-200"
+                        >
+                          {formatValue(value)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+
+      <p className="text-[11px] text-zinc-400 leading-relaxed pt-2 border-t border-white/[0.06]">
+        {view === "quality"
+          ? "El flujo operativo mide efectivo antes de invertir en activos de capital. Puede diferir del beneficio por amortizaciones, circulante y otras partidas."
+          : view === "intensity"
+            ? "Proporción de ingresos dedicada al CapEx. Compárala con ejercicios anteriores y empresas comparables."
+            : "CapEx se muestra como desembolso positivo. Flujo libre ≈ flujo operativo − CapEx; puede variar según definiciones del proveedor."}
+      </p>
+    </section>
+  );
 }

@@ -21,15 +21,20 @@ global.fetch = async url => {
   return new Response(JSON.stringify({ chart: { result: [result] } }));
 };
 const prisma = require('../src/lib/db.ts').default;
-const { saveRevolutPosition, getRevolutPositions } = require('../src/lib/revolut.ts');
+const { saveRevolutPosition, getRevolutPositions, getRevolutTrades } = require('../src/lib/revolut.ts');
 const { validatePurchase, addPurchase, readLedger } = require('../src/lib/revolutAccounting.ts');
 const { getEurConversionRate } = require('../src/lib/quotes.ts');
 const { parseTradingStatement } = require('../src/lib/revolutCsv.ts');
 
 (async () => {
   try {
+    const databases = await prisma.$queryRawUnsafe('PRAGMA database_list');
+    assert.equal(path.resolve(databases.find(db => db.name === 'main').file), path.resolve(dir, 'isolated.db'),
+      'Prueba cancelada: Prisma no está conectado a la base temporal');
     await prisma.$executeRawUnsafe('CREATE TABLE RevolutPosition (id INTEGER PRIMARY KEY AUTOINCREMENT, ticker TEXT UNIQUE NOT NULL, name TEXT, quantity REAL NOT NULL, averagePrice REAL NOT NULL, notes TEXT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updatedAt DATETIME NOT NULL)');
     await prisma.$executeRawUnsafe('CREATE TABLE AppSetting (key TEXT PRIMARY KEY, value TEXT NOT NULL, updatedAt DATETIME NOT NULL)');
+    await prisma.$executeRawUnsafe('CREATE TABLE AccountSnapshot (id INTEGER PRIMARY KEY AUTOINCREMENT, createdAt DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, date DATETIME NOT NULL UNIQUE, totalValue REAL NOT NULL, totalInvested REAL NOT NULL, realProfit REAL NOT NULL, realProfitPct REAL NOT NULL, unrealizedProfit REAL NOT NULL, realizedProfit REAL NOT NULL DEFAULT 0, totalDividends REAL NOT NULL DEFAULT 0, freeCash REAL NOT NULL, positionsCount INTEGER NOT NULL)');
+    await prisma.$executeRawUnsafe('CREATE TABLE PositionSnapshot (id INTEGER PRIMARY KEY AUTOINCREMENT, snapshotId INTEGER NOT NULL REFERENCES AccountSnapshot(id) ON DELETE CASCADE, ticker TEXT NOT NULL, name TEXT, quantity REAL NOT NULL, averagePrice REAL NOT NULL, currentPrice REAL NOT NULL, ppl REAL NOT NULL, totalCost REAL NOT NULL, currentValue REAL NOT NULL, weight REAL NOT NULL)');
     const purchase = { ticker: 'AAPL', quantity: 0.125, averagePrice: 100, currency: 'USD', fillDate: '2025-01-05', isEdit: false, requestId: 'first-buy-0001' };
     for (const invalid of [{quantity: -1}, {quantity: Infinity}, {averagePrice: 0}, {fillDate: '2025-02-30'}, {fillDate: '2999-01-01'}, {isEdit: 'false'}]) assert.throws(() => validatePurchase({...purchase, ...invalid}));
     let result = await saveRevolutPosition(purchase);
@@ -73,6 +78,17 @@ const { parseTradingStatement } = require('../src/lib/revolutCsv.ts');
     await prisma.revolutPosition.update({where: {ticker: 'TEST'}, data: {quantity: 2}});
     assert.equal((await POST(request())).status, 200);
     assert.equal((await prisma.revolutPosition.findUnique({where: {ticker:'TEST'}})).quantity, 2);
+    const closedCsv = 'Date,Ticker,Type,Quantity,Total Amount,Currency,FX Rate\n2025-01-02T10:00:00Z,CLOSED,BUY,2,EUR 80,EUR,1\n2025-01-03T15:00:00Z,CLOSED,SELL,2,EUR 95,EUR,1';
+    const closedRequest = () => new NextRequest('http://localhost/api/revolut/import-csv', { method: 'POST', body: JSON.stringify({csv: closedCsv}) });
+    assert.equal((await POST(closedRequest())).status, 200);
+    assert.equal((await POST(closedRequest())).status, 200);
+    assert.equal(await prisma.revolutPosition.findUnique({where: {ticker:'CLOSED'}}), null);
+    const historical = (await getRevolutTrades()).trades.filter(t => t.ticker === 'CLOSED');
+    assert.deepEqual(historical.map(t => [t.type, t.totalEur]), [['BUY', 80], ['SELL', 95]]);
+    assert.equal(historical[1].timestamp, Date.parse('2025-01-03T15:00:00Z'));
+    await saveRevolutPosition({...purchase, ticker:'CLOSED', quantity:1, averagePrice:10, fillDate:'2025-01-05', requestId:'reopen-buy-0001'});
+    const reopened = (await getRevolutTrades()).trades.filter(t => t.ticker === 'CLOSED');
+    assert.deepEqual(reopened.map(t => t.type), ['BUY','SELL','BUY']);
     console.log('PASS: CSV chronological ordering, sell cost basis, quoted amounts, invalid oversell, atomic import, repeat import preserves later changes');
     process.env.T212_API_KEY = 'isolated-test-key';
     const calls = [];
@@ -81,6 +97,10 @@ const { parseTradingStatement } = require('../src/lib/revolutCsv.ts');
       let data;
       if (u.pathname.endsWith('/summary')) data = {currency:'EUR',totalValue:120,cash:{availableToTrade:10},investments:{currentValue:110,unrealizedProfitLoss:10,realizedProfitLoss:3}};
       else if (u.pathname.endsWith('/positions')) data = [{instrument:{ticker:'AAPL_US_EQ',currency:'USD'},quantity:0.5,currentPrice:250,walletImpact:{currency:'EUR',totalCost:100,currentValue:110,unrealizedProfitLoss:10}}];
+      else if (u.pathname.endsWith('/orders')) data = {items:[
+        {order:{side:'SELL',ticker:'AAPL_US_EQ'},fill:{id:'sell-1',type:'TRADE',quantity:0.1,filledAt:'2025-01-04T10:00:00Z',walletImpact:{currency:'EUR',netValue:25}}},
+        {order:{side:'BUY',ticker:'AAPL_US_EQ'},fill:{id:'buy-1',type:'TRADE',quantity:0.2,filledAt:'2025-01-02T10:00:00Z',walletImpact:{currency:'USD',netValue:28}}}
+      ]};
       else data = u.searchParams.has('cursor') ? {items:[{reference:'tx2',dateTime:'2025-01-03',type:'WITHDRAW',amount:20}]} : {items:[{reference:'tx1',dateTime:'2025-01-01',type:'DEPOSIT',amount:120}],nextPagePath:'/api/v0/equity/history/transactions?cursor=page2'};
       return new Response(JSON.stringify(data));
     };
@@ -96,5 +116,84 @@ const { parseTradingStatement } = require('../src/lib/revolutCsv.ts');
     assert.equal(ps[0].currentValue,110);
     assert.equal(ps[0].nativeCurrentPrice,250);
     console.log('PASS: T212 coalesced requests, complete pagination, withdrawals, EUR wallet costs and native quotes');
+    const { GET } = require('../src/app/api/portfolio/route.ts');
+    for (const broker of ['all','t212','revolut']) {
+      const response = await GET(new NextRequest(`http://localhost/api/portfolio?broker=${broker}`));
+      assert.equal(response.status, 200, `Portfolio ${broker}: ${await response.clone().text()}`);
+      const dashboard = await response.json();
+      assert.equal(dashboard.metrics.twr, null);
+      assert.equal(dashboard.metrics.sp500Comparison, null);
+      assert.equal(dashboard.heatmap.length, 0);
+      assert.equal(dashboard.chartData.ALL.length, 1);
+      assert.match(dashboard.chartData.ALL[0].fullDate, /^Hoy, \d{2}:\d{2}$/);
+      for (const position of dashboard.positions) {
+        assert.ok(Math.abs(position.capitalWeightPct
+          - position.totalCost / dashboard.accountSummary.totalInvested * 100) < 0.01,
+          `${broker}: peso debe usar coste / aportaciones netas, no cotización`);
+      }
+      const events = dashboard.tradeActivity;
+      assert.ok(events.some(e => e.type === 'SELL' && e.broker === (broker === 'revolut' ? 'REVOLUT' : 'T212')));
+      assert.ok(events.some(e => e.type === 'BUY' && e.broker === (broker === 'revolut' ? 'REVOLUT' : 'T212')));
+      if (broker === 't212') {
+        assert.equal(events.some(e => e.broker === 'REVOLUT'), false);
+        assert.equal(dashboard.accountSummary.totalInvested, 100);
+        assert.equal(dashboard.accountSummary.realProfit, 20);
+      }
+      if (broker === 'revolut') assert.equal(events.some(e => e.broker === 'T212'), false);
+      if (broker === 'all') assert.ok(events.some(e => e.broker === 'REVOLUT'));
+    }
+    console.log('PASS: real portfolio route in isolated DB, broker filters, both trade types, zero fabricated history');
+    const originalFetch = global.fetch;
+    global.fetch = async url => {
+      const u = new URL(url);
+      if (u.pathname.includes('/v8/finance/chart/') && u.searchParams.has('range')) {
+        const timestamps = [20,15,10,5,1].map(days => Math.floor((Date.now() - days * 86400_000) / 1000));
+        return new Response(JSON.stringify({chart:{result:[{meta:{regularMarketPrice:200,currency:'USD',chartPreviousClose:190},
+          timestamp:timestamps,indicators:{quote:[{close:[180,184,188,194,200]}]}}]}}));
+      }
+      return originalFetch(url);
+    };
+    const chartResponse = await GET(new NextRequest('http://localhost/api/portfolio?broker=t212&force=true'));
+    assert.equal(chartResponse.status, 200);
+    const chartPayload = await chartResponse.json();
+    assert.ok(chartPayload.chartData.M.length > 2);
+    assert.ok(chartPayload.chartData.M.slice(0,-1).every(p => p.estimated));
+    assert.equal(chartPayload.chartData.M.at(-1).estimated, undefined);
+    assert.equal(chartPayload.metrics.twr, null);
+    assert.equal(chartPayload.heatmap.length, 0);
+    for (const broker of ['revolut','all']) {
+      const response = await GET(new NextRequest(`http://localhost/api/portfolio?broker=${broker}`));
+      assert.equal(response.status, 200);
+      const restored = await response.json();
+      assert.ok(restored.chartData.M.length > 2, `${broker}: no hay curva histórica`);
+      assert.ok(restored.chartData.M.slice(0,-1).every(p => p.estimated));
+      assert.equal(restored.metrics.twr, null);
+    }
+    console.log('PASS: T212, Revolut y Total recuperan la curva sin confundir estimaciones con valoraciones observadas');
+    global.fetch = originalFetch;
+    const { captureSnapshot, getChartPoints } = require('../src/lib/snapshots.ts');
+    assert.equal((await captureSnapshot()).success, true);
+    const verifiedSnapshot = await prisma.accountSnapshot.findFirst();
+    assert.equal(verifiedSnapshot.totalInvested, 100);
+    assert.equal(verifiedSnapshot.realProfit, 20);
+    assert.equal((await prisma.positionSnapshot.count()), 1);
+    assert.equal((await getChartPoints('ALL')).length, 0);
+    const availableFetch = global.fetch;
+    t212.clearApiCache();
+    global.fetch = async url => String(url).includes('/equity/history/orders')
+      ? Promise.reject(new Error('order history unavailable'))
+      : availableFetch(url);
+    const partialResponse = await GET(new NextRequest('http://localhost/api/portfolio?broker=t212'));
+    assert.equal(partialResponse.status, 200);
+    const partial = await partialResponse.json();
+    assert.equal(partial.tradeActivity.length, 0);
+    assert.match(partial.tradeActivityNotice, /incompleta/);
+    t212.clearApiCache();
+    global.fetch = async () => { throw new Error('T212 temporarily unavailable'); };
+    const failed = await captureSnapshot();
+    assert.equal(failed.success, false);
+    assert.match(failed.error, /temporarily unavailable/);
+    assert.equal(await prisma.accountSnapshot.count(), 1);
+    console.log('PASS: isolated snapshot preserves deposits/withdrawals; provider outage does not overwrite it');
   } finally { await prisma.$disconnect(); fs.rmSync(dir, {recursive: true, force: true}); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

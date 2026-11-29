@@ -35,6 +35,9 @@ export async function GET(request: NextRequest) {
     .split(",")
     .map((t) => t.trim().toUpperCase())
     .filter(Boolean);
+  if (tickers.length > 30 || tickersParam.length > 700 || tickers.some(t => !/^[A-Z0-9][A-Z0-9.^=_-]{0,39}$/.test(t))) {
+    return NextResponse.json({ error: "Lista de símbolos no válida" }, { status: 400 });
+  }
 
   if (tickers.length === 0) {
     return NextResponse.json({ signals: {} });

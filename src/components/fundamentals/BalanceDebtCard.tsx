@@ -1,7 +1,14 @@
 "use client";
 
-import { ShieldCheck, AlertTriangle, CheckCircle2, Landmark } from "lucide-react";
-import { FundamentalHistoryPoint, HistoricalMedians } from "@/types/fundamentals";
+import { AlertTriangle, CheckCircle2, Landmark } from "lucide-react";
+import {
+  formatCompactCurrencyEs,
+  formatMultipleEs,
+} from "@/lib/fundamentalFormat";
+import type {
+  FundamentalHistoryPoint,
+  HistoricalMedians,
+} from "@/types/fundamentals";
 
 interface BalanceDebtCardProps {
   history: FundamentalHistoryPoint[];
@@ -9,22 +16,11 @@ interface BalanceDebtCardProps {
   currency: string;
 }
 
-function formatAmount(val: number | null | undefined, sign: string): string {
-  if (val == null) return "N/D";
-  const abs = Math.abs(val);
-  const prefix = val < 0 ? "-" : "";
-  if (abs >= 1e12) return `${prefix}${sign}${(abs / 1e12).toFixed(2)}T`;
-  if (abs >= 1e9) return `${prefix}${sign}${(abs / 1e9).toFixed(2)}B`;
-  if (abs >= 1e6) return `${prefix}${sign}${(abs / 1e6).toFixed(1)}M`;
-  return `${prefix}${sign}${abs.toFixed(2)}`;
-}
-
 export default function BalanceDebtCard({
   history,
   medians,
   currency,
 }: BalanceDebtCardProps) {
-  const currencySign = currency === "EUR" ? "€" : currency === "GBP" ? "£" : currency === "USD" ? "$" : `${currency} `;
   const latest = history.length > 0 ? history[history.length - 1] : null;
 
   const cash = latest?.cashAndEquivalents ?? null;
@@ -38,140 +34,208 @@ export default function BalanceDebtCard({
   const hasNetCash = netDebt != null && netDebt <= 0;
 
   return (
-    <div className="p-3.5 sm:p-4 rounded-xl bg-[#080b11]/90 border border-white/[0.08] backdrop-blur-md space-y-3.5 font-mono">
-      {/* 1. Cabecera */}
-      <div className="flex flex-wrap gap-2 items-center justify-between pb-2 border-b border-white/[0.05]">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-white uppercase tracking-wider">
-          <Landmark className="w-4 h-4 text-emerald-400" />
-          <span>Balance, Deuda y Solvencia</span>
+    <section
+      aria-label="Balance, deuda y solvencia"
+      className="rounded-xl border border-white/[0.07] bg-[#0e131f]/70 p-4 sm:p-5 space-y-4 font-sans"
+    >
+      {/* Cabecera */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-white/[0.06]">
+        <div className="flex items-center gap-2 min-w-0">
+          <Landmark className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-white truncate">
+            Balance, deuda y solvencia
+          </h2>
         </div>
-        <span className="text-[10px] text-zinc-400">
-          Periodo {latest?.period || "Reciente"}
+        <span className="text-xs text-zinc-400 font-mono tabular-nums shrink-0">
+          {latest?.period || "Reciente"}
         </span>
       </div>
 
-      {/* 2. Franja Compacta de Estructura de Capital (1 sola línea ultra-eficiente) */}
+      {/* Banner de conclusión: Caja neta / Deuda neta */}
       <div
-        className={`h-8 px-2.5 sm:px-3 rounded-lg border flex items-center justify-between gap-2 text-xs whitespace-nowrap overflow-hidden ${
-          hasNetCash
-            ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-300"
-            : "bg-amber-500/10 border-amber-500/20 text-amber-300"
+        className={`px-3.5 py-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-xs ${
+          netDebt == null
+            ? "bg-white/[0.03] border-white/[0.07] text-zinc-300"
+            : hasNetCash
+              ? "bg-emerald-500/[0.08] border-emerald-500/20 text-emerald-300"
+              : "bg-amber-500/[0.08] border-amber-500/20 text-amber-200"
         }`}
       >
-        <div className="flex items-center gap-1.5 min-w-0 pr-1 truncate">
-          {hasNetCash ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          ) : (
-            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+        <div className="flex items-center gap-2 min-w-0">
+          {netDebt != null &&
+            (hasNetCash ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+            ))}
+          <span className="font-semibold">
+            {netDebt == null
+              ? "Posición neta no disponible"
+              : hasNetCash
+                ? "Caja neta"
+                : "Deuda neta"}
+          </span>
+          {netDebt != null && (
+            <span className="text-zinc-300 hidden sm:inline">
+              {hasNetCash
+                ? "La liquidez supera la deuda financiera total"
+                : "La deuda financiera supera la caja disponible"}
+            </span>
           )}
-          <span className="font-bold text-[11px] truncate">
-            {netDebt == null ? "Sin datos" : hasNetCash ? "Caja neta" : "Deuda neta"}
-          </span>
-          <span className="text-[9.5px] opacity-75 hidden sm:inline">
-            {hasNetCash ? "(Excedente de liquidez sobre deuda)" : "(Requiere servicio financiero)"}
-          </span>
         </div>
 
-        <span className="text-[11px] font-bold tabular-nums shrink-0">
-          Deuda Neta: {formatAmount(netDebt, currencySign)}
+        <span className="font-mono tabular-nums font-semibold shrink-0">
+          {formatCompactCurrencyEs(netDebt, currency, 2)}
         </span>
       </div>
 
-      {/* 3. Desglose en 3 Columnas Compactas (1 Sola Fila en Móvil) */}
-      <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
-        <div className="p-2 sm:p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.05] text-center sm:text-left">
-          <span className="text-[9px] text-zinc-400 block uppercase font-bold truncate">
-            Caja + inv.
+      {/* Desglose en 3 columnas (apiladas en móvil, 3 cols en sm+) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06] border-y border-white/[0.06]">
+        <div className="py-3 sm:pr-4">
+          <span className="text-xs text-zinc-400 block">
+            Caja e inversiones
           </span>
-          <span className="text-xs sm:text-sm font-bold text-emerald-400 tabular-nums block mt-0.5 truncate">
-            {formatAmount(cash, currencySign)}
+          <span className="mt-1 block text-base sm:text-lg font-semibold font-mono tabular-nums text-emerald-400">
+            {formatCompactCurrencyEs(cash, currency, 2)}
           </span>
-          <span className="text-[8px] text-zinc-500 font-sans block truncate mt-0.5 hidden xs:block">
-            Liquidez inmediata
-          </span>
-        </div>
-
-        <div className="p-2 sm:p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.05] text-center sm:text-left">
-          <span className="text-[9px] text-zinc-400 block uppercase font-bold truncate">
-            Deuda Total
-          </span>
-          <span className="text-xs sm:text-sm font-bold text-rose-400 tabular-nums block mt-0.5 truncate">
-            {formatAmount(debt, currencySign)}
-          </span>
-          <span className="text-[8px] text-zinc-500 font-sans block truncate mt-0.5 hidden xs:block">
-            Bonos y préstamos
+          <span className="mt-0.5 block text-[11px] text-zinc-400">
+            Liquidez e inversiones a corto plazo
           </span>
         </div>
 
-        <div className="p-2 sm:p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.05] text-center sm:text-left">
-          <span className="text-[9px] text-zinc-400 block uppercase font-bold truncate">
-            Deuda Neta
+        <div className="py-3 sm:px-4">
+          <span className="text-xs text-zinc-400 block">Deuda total</span>
+          <span className="mt-1 block text-base sm:text-lg font-semibold font-mono tabular-nums text-rose-400">
+            {formatCompactCurrencyEs(debt, currency, 2)}
           </span>
-          <span className="text-xs sm:text-sm font-bold text-white tabular-nums block mt-0.5 truncate">
-            {formatAmount(netDebt, currencySign)}
+          <span className="mt-0.5 block text-[11px] text-zinc-400">
+            Bonos, préstamos y arrendamientos
           </span>
-          <span className="text-[8px] text-zinc-500 font-sans block truncate mt-0.5 hidden xs:block">
-            Deuda menos caja
+        </div>
+
+        <div className="py-3 sm:pl-4">
+          <span className="text-xs text-zinc-400 block">Deuda neta</span>
+          <span className="mt-1 block text-base sm:text-lg font-semibold font-mono tabular-nums text-white">
+            {formatCompactCurrencyEs(netDebt, currency, 2)}
+          </span>
+          <span className="mt-0.5 block text-[11px] text-zinc-400">
+            Deuda total menos caja
           </span>
         </div>
       </div>
 
-      {/* 4. Grid 2x2 de Ratios de Solvencia Institucionales */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center pt-1">
-        <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.06]">
-          <span className="text-[9px] text-zinc-400 block uppercase font-bold">
-            Deuda Neta / EBITDA
+      {/* Rejilla 2x2 (móvil) / 4 cols (desktop) de ratios de solvencia */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-3 border-b border-white/[0.06] pb-4">
+        <div className="sm:pr-3 sm:border-r sm:border-white/[0.06]">
+          <span className="text-xs text-zinc-400 block">
+            Deuda neta / EBITDA
           </span>
-          <span className="text-xs sm:text-sm font-bold text-white tabular-nums mt-0.5 block">
-            {netDebtToEbitda != null ? `${netDebtToEbitda.toFixed(2)}x${hasNetCash ? " (Caja)" : ""}` : "—"}
+          <span className="mt-1 block text-sm sm:text-base font-semibold font-mono tabular-nums text-white">
+            {netDebtToEbitda != null
+              ? `${formatMultipleEs(netDebtToEbitda, 2)}${hasNetCash ? " (caja)" : ""}`
+              : "—"}
           </span>
-          <span className="text-[8.5px] text-zinc-500 block">Interpretar según negocio y ciclo</span>
+          <span className="mt-0.5 block text-[11px] text-zinc-400">
+            {medians.netDebtToEbitda != null
+              ? `Mediana: ${formatMultipleEs(medians.netDebtToEbitda, 2)}`
+              : "Interpretar según ciclo"}
+          </span>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.06]">
-          <span className="text-[9px] text-zinc-400 block uppercase font-bold">
-            Current Ratio
+        <div className="sm:pr-3 sm:border-r sm:border-white/[0.06]">
+          <span className="text-xs text-zinc-400 block">
+            Liquidez corriente
           </span>
-          <span className="text-xs sm:text-sm font-bold text-emerald-400 tabular-nums mt-0.5 block">
-            {currentRatio != null ? `${currentRatio.toFixed(2)}x` : "N/D"}
+          <span className="mt-1 block text-sm sm:text-base font-semibold font-mono tabular-nums text-emerald-400">
+            {formatMultipleEs(currentRatio, 2)}
           </span>
-          <span className="text-[8.5px] text-zinc-500 block">Activo cte / Pasivo cte</span>
+          <span className="mt-0.5 block text-[11px] text-zinc-400">
+            {medians.currentRatio != null
+              ? `Mediana: ${formatMultipleEs(medians.currentRatio, 2)}`
+              : "Activo cte. / pasivo cte."}
+          </span>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.06]">
-          <span className="text-[9px] text-zinc-400 block uppercase font-bold">
-            Deuda / Patrimonio
+        <div className="sm:pr-3 sm:border-r sm:border-white/[0.06]">
+          <span className="text-xs text-zinc-400 block">
+            Deuda / patrimonio
           </span>
-          <span className="text-xs sm:text-sm font-bold text-white tabular-nums mt-0.5 block">
-            {debtToEquity != null ? `${debtToEquity.toFixed(2)}x` : "N/D"}
+          <span className="mt-1 block text-sm sm:text-base font-semibold font-mono tabular-nums text-white">
+            {formatMultipleEs(debtToEquity, 2)}
           </span>
-          <span className="text-[8.5px] text-zinc-500 block">Grado de apalancamiento</span>
+          <span className="mt-0.5 block text-[11px] text-zinc-400">
+            Grado de apalancamiento
+          </span>
         </div>
 
-        <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.06]">
-          <span className="text-[9px] text-zinc-400 block uppercase font-bold">
-            Cobertura Intereses
+        <div>
+          <span className="text-xs text-zinc-400 block">
+            Cobertura de intereses
           </span>
-          <span className="text-xs sm:text-sm font-bold text-sky-400 tabular-nums mt-0.5 block">
-            {interestCoverage != null ? `${interestCoverage.toFixed(0)}x` : "N/D"}
+          <span className="mt-1 block text-sm sm:text-base font-semibold font-mono tabular-nums text-sky-300">
+            {interestCoverage != null
+              ? formatMultipleEs(interestCoverage, interestCoverage >= 20 ? 0 : 1)
+              : "—"}
           </span>
-          <span className="text-[8.5px] text-zinc-500 block">EBIT / Gastos Financieros</span>
+          <span className="mt-0.5 block text-[11px] text-zinc-400">
+            EBIT / gastos financieros
+          </span>
         </div>
       </div>
+
+      {/* Histórico desplegable */}
       <details className="text-xs text-zinc-400">
-        <summary className="cursor-pointer text-zinc-200">Deuda a corto plazo e histórico</summary>
+        <summary className="cursor-pointer text-zinc-300 hover:text-white transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60">
+          Deuda a corto plazo e histórico
+        </summary>
         <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-right text-[11px] whitespace-nowrap">
-            <thead><tr>{["Período", "Caja + inv.", "Deuda total", "Deuda corriente", "Deuda neta", "Cobertura de intereses"].map(label => <th className="p-2 font-normal" key={label}>{label}</th>)}</tr></thead>
-            <tbody>{history.map(p => <tr key={p.date} className="border-t border-white/5">
-              <th className="p-2 font-normal">{p.period}</th>
-              {[p.cashAndEquivalents, p.totalDebt, p.shortTermDebt, p.netDebt].map((v, i) => <td key={i} className="p-2">{formatAmount(v, currencySign)}</td>)}
-              <td className="p-2">{p.interestCoverage != null ? `${p.interestCoverage.toFixed(1)}x` : "—"}</td>
-            </tr>)}</tbody>
+          <table className="w-full text-right text-xs whitespace-nowrap border-collapse">
+            <thead>
+              <tr className="border-b border-white/[0.07] text-zinc-400">
+                <th className="py-2 pr-3 text-left font-medium">Período</th>
+                {[
+                  "Caja + inv.",
+                  "Deuda total",
+                  "Deuda corriente",
+                  "Deuda neta",
+                  "Cobertura intereses",
+                ].map((label) => (
+                  <th className="py-2 px-2 font-medium" key={label}>
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.06]">
+              {history.map((p) => (
+                <tr key={p.date}>
+                  <th className="py-2 pr-3 text-left font-normal font-mono tabular-nums text-zinc-300">
+                    {p.period}
+                  </th>
+                  <td className="py-2 px-2 font-mono tabular-nums text-zinc-200">
+                    {formatCompactCurrencyEs(p.cashAndEquivalents, currency, 2)}
+                  </td>
+                  <td className="py-2 px-2 font-mono tabular-nums text-zinc-200">
+                    {formatCompactCurrencyEs(p.totalDebt, currency, 2)}
+                  </td>
+                  <td className="py-2 px-2 font-mono tabular-nums text-zinc-200">
+                    {formatCompactCurrencyEs(p.shortTermDebt, currency, 2)}
+                  </td>
+                  <td className="py-2 px-2 font-mono tabular-nums text-zinc-200">
+                    {formatCompactCurrencyEs(p.netDebt, currency, 2)}
+                  </td>
+                  <td className="py-2 pl-2 font-mono tabular-nums text-zinc-200">
+                    {formatMultipleEs(p.interestCoverage, 1)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
           </table>
         </div>
-        <p className="mt-2 text-[11px] leading-relaxed">La deuda corriente es la clasificación del balance y puede incluir arrendamientos; no sustituye un calendario contractual de vencimientos. Calendario detallado, líneas de crédito y previsión de caja a 12 meses: no disponibles en la fuente integrada. Caja incluye inversiones a corto plazo cuando están publicadas. Sin umbral universal de deuda segura.</p>
+        <p className="mt-2.5 text-[11px] text-zinc-400 leading-relaxed">
+          La deuda corriente refleja la clasificación del balance y puede incluir arrendamientos; no sustituye un calendario contractual de vencimientos. Caja incluye inversiones a corto plazo cuando están publicadas.
+        </p>
       </details>
-    </div>
+    </section>
   );
 }

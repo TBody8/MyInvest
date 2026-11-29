@@ -10,6 +10,7 @@ import PortfolioDonut from "@/components/dashboard/PortfolioDonut";
 import PositionsTable from "@/components/dashboard/PositionsTable";
 import MonthlyHeatmap from "@/components/dashboard/MonthlyHeatmap";
 import TransactionHistory from "@/components/dashboard/TransactionHistory";
+import TradeActivity from "@/components/dashboard/TradeActivity";
 import SettingsDrawer from "@/components/dashboard/SettingsDrawer";
 import RevolutAddModal from "@/components/RevolutAddModal";
 import UnpricedPositions from "@/components/UnpricedPositions";
@@ -178,23 +179,30 @@ export default function DashboardPage() {
         {activeMainTab === "map" && data && (
           <PortfolioMapTab
             positions={data.positions ?? []}
-            totalValue={data.accountSummary?.totalValue ?? 0}
+            totalInvested={data.accountSummary?.totalInvested ?? 0}
             currentBroker={currentBroker}
             onSelectAsset={(pos) => setSelectedAssetForDetails(pos)}
           />
         )}
 
         {/* Vista Alternativa 3: Fundamentales (Buscador, Historia + Previsión Consenso, Márgenes, Caja, Balance) */}
-        {activeMainTab === "plan" && <MoneyPlanView onBack={() => setActiveMainTab("portfolio")} />}
         {activeMainTab === "fundamentals" && (
-          <FundamentalsView initialTicker={selectedFundamentalTicker} />
+          <FundamentalsView
+            initialTicker={selectedFundamentalTicker}
+            portfolioPositions={data?.positions || []}
+          />
         )}
+        {activeMainTab === "plan" && <MoneyPlanView onBack={() => setActiveMainTab("portfolio")} />}
 
         {/* Dashboard Mi Cartera: Datos Renderizados */}
         {activeMainTab === "portfolio" && data && (
           <>
             {/* 1. Héroe Tipográfico: Beneficio Real de la cartera activa */}
-            <KpiHeader summary={data.accountSummary} />
+            <KpiHeader
+              summary={data.accountSummary}
+              profitLabel={currentBroker === "t212" ? "Beneficio desde aportaciones" : currentBroker === "revolut" ? "P/L de posiciones abiertas" : "Resultado parcial de cartera"}
+              investedLabel={currentBroker === "revolut" ? "Coste de posiciones abiertas" : currentBroker === "all" ? "Aportacion Total" : "Aportaciones netas"}
+            />
 
             {/* 2. Gráfico con Dropdown de Vistas + Selector Temporal Debajo */}
             <ProfitChart
@@ -206,7 +214,6 @@ export default function DashboardPage() {
             />
 
             {/* 3. Métricas Secundarias en Fila Dividida (TWR, vs S&P, Concentración, Diversificación) */}
-            {data.chartEventsNotice && <p role="status" className="text-xs text-amber-200">{data.chartEventsNotice}</p>}
             <SecondaryMetrics metrics={data.metrics} />
 
             {/* 4. Distribución de Cartera */}
@@ -237,7 +244,9 @@ export default function DashboardPage() {
             {/* 6. Heatmap de Rendimiento Mensual */}
             <MonthlyHeatmap heatmapData={data.heatmap ?? []} />
 
-            {/* 7. Movimientos Recientes (solo para T212 y Total) */}
+            <TradeActivity events={data.tradeActivity} notice={data.tradeActivityNotice} />
+
+            {/* Movimientos de efectivo de Trading 212, separados de las órdenes */}
             {currentBroker !== "revolut" && (
               <TransactionHistory transactions={data.transactions ?? []} />
             )}

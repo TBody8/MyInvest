@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadFundamentals } from "@/lib/fundamentalsServer";
 import { loadMarketRisk } from "@/lib/marketRiskServer";
-import { buildAnalysisSnapshot, parseSavedThesis, thesisEvidence } from "@/lib/fundamentalAnalysis";
+import { buildAnalysisSnapshot, parseQuizSubmission, parseSavedThesis, thesisEvidence } from "@/lib/fundamentalAnalysis";
 import { generateFundamentalAnalysis } from "@/lib/fundamentalAnalystModel";
 import { ANALYST_RETENTION_MS, createAnalystSession, getAnalystSession, removeAnalystSession, reserveAnalystCall, type AnalystSession } from "@/lib/fundamentalAnalysisSessions";
 import { saveAnalystConversation, restoreAnalystConversation, deleteAnalystConversation } from "@/lib/fundamentalConversationRepository";
@@ -41,13 +41,16 @@ export async function POST(request: NextRequest) {
     const action = body.action as AnalysisAction;
     const ticker = typeof body.ticker === "string" ? body.ticker.trim().toUpperCase() : "";
     const period = body.period as FundamentalPeriodType;
-    if (!["analyze", "chat", "review"].includes(action) || !/^[A-Z0-9][A-Z0-9.^=_-]{0,39}$/.test(ticker)
+    if (!["analyze", "chat", "review", "quiz", "grade_quiz"].includes(action) || !/^[A-Z0-9][A-Z0-9.^=_-]{0,39}$/.test(ticker)
       || !["annual", "quarterly", "ttm"].includes(period))
       return fail("Acción, ticker o período no válidos", 400, "INPUT");
     if (action === "analyze" && (body.thesis || body.question || body.sessionId))
       return fail("La primera lectura debe ser independiente y sin tesis.", 400, "INPUT");
     if (action === "chat" && (typeof body.question !== "string" || !body.question.trim() || body.question.length > 3000 || body.thesis))
       return fail("Pregunta no válida. La tesis requiere la acción de contraste explícita.", 400, "INPUT");
+    if ((action === "quiz" || action === "grade_quiz") && body.thesis)
+      return fail("La tesis requiere la acción de contraste explícita.", 400, "INPUT");
+    const quizSubmission = action === "grade_quiz" ? parseQuizSubmission(body.quizSubmission) : undefined;
     const newThesis = action === "review" && body.thesisConsent === true ? parseSavedThesis(body.thesis) : undefined;
     if (action === "review" && !newThesis) return fail("Autoriza expresamente el envío de tu tesis para contrastarla.", 400, "CONSENT");
     if (action !== "analyze") {
@@ -79,10 +82,15 @@ export async function POST(request: NextRequest) {
     const thesis = newThesis || session.thesis;
     const generated = await generateFundamentalAnalysis({
       snapshot: session.snapshot, action, question: action === "chat" ? body.question.trim() : undefined,
-      thesis, history: session.turns,
+      thesis, quizSubmission, history: session.turns,
     });
-    const turn: AnalysisTurn = { action, ...(action === "chat" ? { question: body.question.trim() } : {}),
-      answer: generated.answer, createdAt: new Date().toISOString() };
+    const turn: AnalysisTurn = {
+      action,
+      ...(action === "chat" ? { question: body.question.trim() } : {}),
+      ...(action === "grade_quiz" && quizSubmission ? { quizSubmission } : {}),
+      answer: generated.answer,
+      createdAt: new Date().toISOString(),
+    };
     session.turns.push(turn); session.model = generated.model;
     if (newThesis) session.thesis = newThesis;
     session.expiresAt = Date.now() + ANALYST_RETENTION_MS;
@@ -102,7 +110,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (newlyCreated && session) removeAnalystSession(session.id);
     const code = error instanceof Error ? error.message : "";
-    if (error instanceof SyntaxError || code.includes("Tesis guardada")) return fail("Petición o tesis guardada no válida.", 400, "INPUT");
+    if (error instanceof SyntaxError || code.includes("Tesis guardada") || code.includes("del test no válidas")) return fail("Petición o datos enviados no válidos.", 400, "INPUT");
     if (code === "AI_LOCAL_LIMIT" || code === "AI_PROVIDER_LIMIT") return fail("Límite temporal de consultas. Espera antes de volver a intentarlo.", 429, code);
     if (code === "AI_NOT_CONFIGURED") return fail("La configuración de IA del servidor no es válida.", 503, code);
     if (code === "AI_PROVIDER_BUSY") return fail("El proveedor de IA está temporalmente saturado. Tus datos no son el problema; vuelve a intentarlo más tarde.", 503, code);

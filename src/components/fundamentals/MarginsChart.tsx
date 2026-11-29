@@ -1,8 +1,22 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { TrendingUp, Percent, Activity } from "lucide-react";
-import { FundamentalHistoryPoint, HistoricalMedians } from "@/types/fundamentals";
+import { useEffect, useId, useMemo, useState } from "react";
+import { Percent } from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { formatDecimalEs, formatPercentEs } from "@/lib/fundamentalFormat";
+import type {
+  FundamentalHistoryPoint,
+  HistoricalMedians,
+} from "@/types/fundamentals";
 import MarginOverview from "./MarginOverview";
 
 type MarginMetric =
@@ -14,26 +28,42 @@ type MarginMetric =
   | "roe"
   | "roic";
 
+type ViewMode = "overview" | "detail";
+
 interface MarginsChartProps {
   history: FundamentalHistoryPoint[];
   medians: HistoricalMedians;
 }
 
 const METRICS: { id: MarginMetric; label: string; desc: string }[] = [
-  { id: "grossMargin", label: "Margen Bruto", desc: "Gross Profit / Ingresos" },
-  { id: "ebitdaMargin", label: "Margen EBITDA", desc: "EBITDA / Ingresos" },
-  { id: "operatingMargin", label: "Margen Operativo", desc: "EBIT / Ingresos" },
-  { id: "netMargin", label: "Margen Neto", desc: "Beneficio Neto / Ingresos" },
-  { id: "fcfMargin", label: "Margen FCF", desc: "Free Cash Flow / Ingresos" },
-  { id: "roe", label: "ROE", desc: "Retorno sobre Patrimonio Neto" },
-  { id: "roic", label: "ROIC", desc: "Retorno sobre Capital Invertido" },
+  { id: "grossMargin", label: "Margen bruto", desc: "Beneficio bruto / ingresos" },
+  { id: "ebitdaMargin", label: "Margen EBITDA", desc: "EBITDA / ingresos" },
+  { id: "operatingMargin", label: "Margen operativo", desc: "EBIT / ingresos" },
+  { id: "netMargin", label: "Margen neto", desc: "Beneficio neto / ingresos" },
+  { id: "fcfMargin", label: "Margen FCF", desc: "Flujo libre / ingresos" },
+  { id: "roe", label: "ROE", desc: "Retorno sobre patrimonio neto" },
+  { id: "roic", label: "ROIC", desc: "Retorno sobre capital invertido" },
+];
+
+const HIGHLIGHT_METRICS: { id: MarginMetric; label: string }[] = [
+  { id: "fcfMargin", label: "Margen FCF" },
+  { id: "roe", label: "ROE" },
+  { id: "roic", label: "ROIC" },
 ];
 
 export default function MarginsChart({ history, medians }: MarginsChartProps) {
-  const [selectedMetric, setSelectedMetric] = useState<MarginMetric>("operatingMargin");
+  const [mode, setMode] = useState<ViewMode>("overview");
+  const [selectedMetric, setSelectedMetric] =
+    useState<MarginMetric>("operatingMargin");
   const [activePointIndex, setActivePointIndex] = useState<number | null>(null);
+  const gradientId = useId();
 
-  // Serie de datos para la métrica seleccionada
+  useEffect(() => {
+    setActivePointIndex(null);
+  }, [history, selectedMetric]);
+
+  const latest = history.at(-1) ?? null;
+
   const series = useMemo(() => {
     return history
       .map((item) => ({
@@ -41,324 +71,352 @@ export default function MarginsChart({ history, medians }: MarginsChartProps) {
         date: item.date,
         value: item[selectedMetric] as number | null | undefined,
       }))
-      .filter((item): item is { period: string; date: string; value: number } => item.value != null);
+      .filter(
+        (item): item is { period: string; date: string; value: number } =>
+          item.value != null && Number.isFinite(item.value),
+      );
   }, [history, selectedMetric]);
 
   const medianVal = medians[selectedMetric] ?? null;
 
-  // Cálculo de escalas para el gráfico SVG
-  const { minVal, maxVal, currentVal } = useMemo(() => {
-    const vals = series.map((s) => s.value);
-    if (vals.length === 0) return { minVal: 0, maxVal: 100, currentVal: null };
+  const effectiveActiveIndex =
+    activePointIndex !== null && activePointIndex < series.length
+      ? activePointIndex
+      : series.length > 0
+        ? series.length - 1
+        : null;
 
-    const rawMin = Math.min(...vals, medianVal ?? Infinity);
-    const rawMax = Math.max(...vals, medianVal ?? -Infinity);
-    const padding = Math.max(3, (rawMax - rawMin) * 0.18);
+  const activePoint =
+    effectiveActiveIndex !== null ? series[effectiveActiveIndex] : null;
 
-    const effMin = rawMin < 0 ? Math.floor(rawMin - padding) : Math.max(0, rawMin - padding);
-    const effMax = Math.ceil(rawMax + padding);
+  const diffFromMedian =
+    activePoint != null && medianVal != null
+      ? activePoint.value - medianVal
+      : null;
 
-    return {
-      minVal: effMin,
-      maxVal: effMax,
-      currentVal: vals[vals.length - 1],
-    };
-  }, [series, medianVal]);
+  const hasNegative = useMemo(
+    () =>
+      series.some((p) => p.value < 0) ||
+      (medianVal != null && medianVal < 0),
+    [series, medianVal],
+  );
 
-  const activePoint = (activePointIndex !== null ? series[activePointIndex] : null) ?? series[series.length - 1];
+  const selectedMeta =
+    METRICS.find((m) => m.id === selectedMetric) ?? METRICS[0];
 
-  // Comparativa respecto a la mediana
-  const diffFromMedian = currentVal != null && medianVal != null ? currentVal - medianVal : null;
-
-  // Dimensiones del gráfico adaptado a móvil
-  const chartHeight = 210;
-  const chartWidth = 420;
-  const plotLeft = 30;
-  const plotRight = chartWidth - 20;
-  const plotTop = 22;
-  const plotBottom = chartHeight - 32;
-
-  // Línea horizontal de equilibrio 0% (cuando hay números negativos)
-  const zeroY = useMemo(() => {
-    if (minVal < 0 && maxVal > 0) {
-      return plotBottom - ((0 - minVal) / (maxVal - minVal || 1)) * (plotBottom - plotTop);
-    }
-    return null;
-  }, [minVal, maxVal, plotBottom, plotTop]);
-
-  // Coordenadas de los puntos
-  const points = useMemo(() => {
-    if (series.length === 0) return [];
-
-    return series.map((s, idx) => {
-      const fracX = series.length > 1 ? idx / (series.length - 1) : 0.5;
-      const x = plotLeft + fracX * (plotRight - plotLeft);
-      const fracY = (s.value - minVal) / (maxVal - minVal || 1);
-      const y = plotBottom - fracY * (plotBottom - plotTop);
-      return { x, y, ...s };
-    });
-  }, [series, minVal, maxVal, plotBottom, plotTop]);
-
-  // Generar path SVG para la línea y el área
-  const linePath = useMemo(() => {
-    if (points.length === 0) return "";
-    return points.reduce((acc, p, i) => `${acc} ${i === 0 ? "M" : "L"} ${p.x} ${p.y}`, "");
-  }, [points]);
-
-  const areaPath = useMemo(() => {
-    if (points.length === 0) return "";
-    const firstX = points[0].x;
-    const lastX = points[points.length - 1].x;
-    const baseFloorY = zeroY != null ? zeroY : plotBottom;
-    return `${linePath} L ${lastX} ${baseFloorY} L ${firstX} ${baseFloorY} Z`;
-  }, [linePath, points, zeroY, plotBottom]);
-
-  // Posición Y de la línea de la mediana
-  const medianY = medianVal != null
-    ? plotBottom - ((medianVal - minVal) / (maxVal - minVal || 1)) * (plotBottom - plotTop)
-    : null;
+  const openMetricDetail = (metric: MarginMetric) => {
+    setSelectedMetric(metric);
+    setActivePointIndex(null);
+    setMode("detail");
+  };
 
   return (
-    <div className="space-y-3">
-    <MarginOverview history={history} />
-    <details className="rounded-xl border border-white/10 p-3 text-xs">
-    <summary className="cursor-pointer text-zinc-200">Detalle de márgenes, ROE y ROIC</summary>
-    <div className="p-3.5 sm:p-4 rounded-xl bg-[#080b11]/90 border border-white/[0.08] backdrop-blur-md space-y-3.5 font-mono">
-      {/* 1. Cabecera con Conmutador de Métrica de Margen */}
-      <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-white/[0.05]">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-white uppercase tracking-wider">
-          <Percent className="w-4 h-4 text-emerald-400" />
-          <span>Rentabilidad y Márgenes</span>
+    <section
+      aria-label="Rentabilidad, márgenes y retorno sobre capital"
+      className="rounded-xl border border-white/[0.07] bg-[#0e131f]/70 p-4 sm:p-5 space-y-4 font-sans"
+    >
+      {/* Cabecera con conmutador de vista */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-white/[0.06]">
+        <div className="flex items-center gap-2 min-w-0">
+          <Percent className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+          <h2 className="text-sm font-semibold text-white truncate">
+            Rentabilidad y márgenes
+          </h2>
         </div>
 
-        {/* Píldoras de Margen */}
-        <div className="inline-flex max-w-full items-center gap-1 p-0.5 rounded-lg bg-white/[0.03] border border-white/[0.06] text-[10px] overflow-x-auto no-scrollbar">
-          {METRICS.map((m) => (
-            <button
-              key={m.id}
-              onClick={() => {
-                setSelectedMetric(m.id);
-                setActivePointIndex(null);
-              }}
-              className={`px-2.5 py-1 rounded transition-all whitespace-nowrap ${
-                selectedMetric === m.id
-                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold"
-                  : "text-zinc-400 hover:text-white"
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* 2. HUD de Diagnóstico del Margen vs Mediana */}
-      <div className="h-8 px-3 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between text-xs whitespace-nowrap overflow-hidden">
-        <div className="flex min-w-0 items-center gap-2 pr-2">
-          <span className="font-bold text-white text-xs">
-            {activePoint ? activePoint.period : "Actual"}
-          </span>
-          <span className="hidden sm:inline truncate text-zinc-400 font-sans text-[10px]">
-            {METRICS.find((m) => m.id === selectedMetric)?.label}
-          </span>
-        </div>
-
-        <div className="shrink-0 flex items-center gap-3 tabular-nums">
-          <span className="font-bold text-white text-xs sm:text-sm">
-            {activePoint ? `${activePoint.value.toFixed(1)}%` : "N/D"}
-          </span>
-
-          {medianVal != null && (
-            <span className="text-[10px] text-zinc-400 hidden sm:inline">
-              (Mediana disponible: <span className="text-zinc-200 font-bold">{medianVal.toFixed(1)}%</span>)
-            </span>
-          )}
-
-          {diffFromMedian != null && (
-            <span
-              className={`text-[10px] sm:text-[10.5px] font-bold ${
-                diffFromMedian >= 0 ? "text-emerald-400" : "text-rose-400"
-              }`}
-            >
-              {diffFromMedian >= 0 ? "+" : ""}
-              {diffFromMedian.toFixed(1)} pp vs Med.
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* 3. Gráfico SVG de Líneas de Margen + Línea de Mediana Histórica */}
-      <div className="w-full h-[210px] sm:h-[230px] relative overflow-hidden flex items-center justify-center select-none">
-        {series.length === 0 ? (
-          <div className="text-xs text-zinc-500 animate-pulse">
-            No hay histórico disponible para este margen
-          </div>
-        ) : (
-          <svg
-            className="w-full h-full"
-            viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-            preserveAspectRatio="none"
+        <div
+          role="tablist"
+          aria-label="Vista de rentabilidad"
+          className="inline-flex items-center gap-1 self-start sm:self-auto"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "overview"}
+            onClick={() => setMode("overview")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
+              mode === "overview"
+                ? "bg-white/[0.08] text-white border border-white/[0.12]"
+                : "text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.04]"
+            }`}
           >
-            <defs>
-              <linearGradient id="marginAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#34d399" stopOpacity="0.25" />
-                <stop offset="100%" stopColor="#059669" stopOpacity="0.0" />
-              </linearGradient>
-            </defs>
+            Comparativa de márgenes
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "detail"}
+            onClick={() => setMode("detail")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
+              mode === "detail"
+                ? "bg-white/[0.08] text-white border border-white/[0.12]"
+                : "text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.04]"
+            }`}
+          >
+            Detalle vs. mediana
+          </button>
+        </div>
+      </div>
 
-            {/* Cuadrícula sutil */}
-            <line x1={plotLeft} y1={plotTop + 30} x2={plotRight} y2={plotTop + 30} stroke="rgba(255,255,255,0.04)" strokeDasharray="3 3" />
-            <line x1={plotLeft} y1={plotBottom - 40} x2={plotRight} y2={plotBottom - 40} stroke="rgba(255,255,255,0.04)" strokeDasharray="3 3" />
+      {mode === "overview" ? (
+        <div className="space-y-4">
+          <MarginOverview history={history} embedded />
 
-            {/* Eje Base 0% cuando hay valores negativos */}
-            {zeroY != null && (
-              <g>
-                <line
-                  x1={plotLeft}
-                  y1={zeroY}
-                  x2={plotRight}
-                  y2={zeroY}
-                  stroke="rgba(255,255,255,0.18)"
-                  strokeDasharray="2 2"
-                  strokeWidth="1"
-                />
-                <text
-                  x={plotRight}
-                  y={zeroY - 3}
-                  fill="#71717a"
-                  fontSize="7.5"
-                  textAnchor="end"
-                  fontFamily="monospace"
-                >
-                  0%
-                </text>
-              </g>
-            )}
+          {/* Acceso directo en primer plano a Margen FCF, ROE y ROIC */}
+          <div className="pt-3 border-t border-white/[0.06] space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-zinc-300">
+                Retorno sobre capital y caja ({latest?.period || "Reciente"})
+              </span>
+              <span className="text-[11px] text-zinc-400 hidden sm:inline">
+                Pulsa para ver evolución vs. mediana
+              </span>
+            </div>
 
-            {/* Línea Horizontal Discontinua de la Mediana Histórica */}
-            {medianY != null && (
-              <g>
-                <line
-                  x1={plotLeft}
-                  y1={medianY}
-                  x2={plotRight}
-                  y2={medianY}
-                  stroke="#fbbf24"
-                  strokeWidth="1.2"
-                  strokeDasharray="4 3"
-                  opacity="0.8"
-                />
-                <text
-                  x={plotLeft + 4}
-                  y={medianY - 4}
-                  fill="#fbbf24"
-                  fontSize="7.5"
-                  textAnchor="start"
-                  fontFamily="monospace"
-                >
-                  Mediana: {medianVal?.toFixed(1)}%
-                </text>
-              </g>
-            )}
-
-            {/* Área Sombreada bajo la curva */}
-            <path d={areaPath} fill="url(#marginAreaGrad)" />
-
-            {/* Línea Principal de Tendencia */}
-            <path
-              d={linePath}
-              fill="none"
-              stroke="#34d399"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              style={{ filter: "drop-shadow(0 0 6px rgba(52, 211, 153, 0.4))" }}
+            <div className="grid grid-cols-3 divide-x divide-white/[0.06] border-y border-white/[0.06]">
+              {HIGHLIGHT_METRICS.map((item) => {
+                const val = latest?.[item.id] ?? null;
+                const med = medians[item.id] ?? null;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openMetricDetail(item.id)}
+                    className="py-2.5 px-2 sm:px-3 first:pl-0 last:pr-0 text-left hover:bg-white/[0.03] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sky-400/60"
+                  >
+                    <span className="block text-[11px] text-zinc-400">
+                      {item.label}
+                    </span>
+                    <span className="mt-0.5 block text-sm sm:text-base font-semibold font-mono tabular-nums text-white">
+                      {formatPercentEs(val, 1)}
+                    </span>
+                    <span className="block text-[11px] text-zinc-400 font-mono tabular-nums">
+                      Med. {formatPercentEs(med, 1)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Selector de las 7 métricas */}
+          <div className="relative">
+            <div
+              role="tablist"
+              aria-label="Métrica de margen o rentabilidad"
+              className="flex items-center gap-1 overflow-x-auto no-scrollbar pr-6 sm:pr-0"
+            >
+              {METRICS.map((m) => {
+                const selected = selectedMetric === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => {
+                      setSelectedMetric(m.id);
+                      setActivePointIndex(null);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
+                      selected
+                        ? "bg-emerald-500/15 text-emerald-200 border border-emerald-400/30"
+                        : "text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[#0e131f] to-transparent sm:hidden"
             />
+          </div>
 
-            {/* Puntos de Datos Interactivos */}
-            {points.map((p, idx) => {
-              const effectiveActiveIndex = activePointIndex !== null ? activePointIndex : points.length - 1;
-              const isSelected = effectiveActiveIndex === idx;
+          {/* HUD de diagnóstico del punto activo vs mediana */}
+          <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 border-y border-white/[0.06]">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-semibold text-white font-mono tabular-nums">
+                {activePoint ? activePoint.period : "Sin datos"}
+              </span>
+              <span className="text-xs text-zinc-400 truncate">
+                {selectedMeta.label} · {selectedMeta.desc}
+              </span>
+            </div>
 
-              return (
-                <g
-                  key={`${p.period}-${idx}`}
-                  className="cursor-pointer"
-                  onClick={() => setActivePointIndex(idx)}
+            <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums shrink-0">
+              <span className="text-sm font-semibold text-white">
+                {formatPercentEs(activePoint?.value, 1)}
+              </span>
+
+              {medianVal != null && (
+                <span className="text-xs text-zinc-400">
+                  Mediana:{" "}
+                  <span className="text-zinc-200 font-medium">
+                    {formatPercentEs(medianVal, 1)}
+                  </span>
+                </span>
+              )}
+
+              {diffFromMedian != null && (
+                <span
+                  className={`text-xs font-medium ${
+                    diffFromMedian >= 0 ? "text-emerald-400" : "text-rose-400"
+                  }`}
                 >
-                  {/* Resaltado del punto seleccionado */}
-                  {isSelected && (
-                    <circle
-                      cx={p.x}
-                      cy={p.y}
-                      r="7"
-                      fill="none"
-                      stroke="#ffffff"
-                      strokeWidth="1.5"
-                      opacity="0.8"
+                  {diffFromMedian >= 0 ? "+" : ""}
+                  {formatDecimalEs(diffFromMedian, 1)} pp vs. med.
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Gráfico Recharts AreaChart vs mediana */}
+          {series.length === 0 ? (
+            <div className="h-[230px] flex items-center justify-center text-xs text-zinc-400">
+              No hay histórico disponible para esta métrica.
+            </div>
+          ) : (
+            <div className="w-full min-h-[230px] min-w-0">
+              <ResponsiveContainer width="100%" height={230} minWidth={0}>
+                <AreaChart
+                  data={series}
+                  margin={{ top: 14, right: 12, left: 0, bottom: 4 }}
+                  onClick={(state) => {
+                    if (
+                      state &&
+                      typeof state.activeTooltipIndex === "number" &&
+                      state.activeTooltipIndex >= 0
+                    ) {
+                      setActivePointIndex(state.activeTooltipIndex);
+                    }
+                  }}
+                >
+                  <defs>
+                    <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#34d399" stopOpacity={0.22} />
+                      <stop offset="100%" stopColor="#34d399" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <XAxis
+                    dataKey="period"
+                    tick={{ fontSize: 11, fill: "#a1a1aa" }}
+                    axisLine={false}
+                    tickLine={false}
+                    minTickGap={14}
+                  />
+                  <YAxis
+                    width={48}
+                    tick={{ fontSize: 11, fill: "#a1a1aa" }}
+                    axisLine={false}
+                    tickLine={false}
+                    tickFormatter={(v) => `${v}%`}
+                  />
+                  {hasNegative && (
+                    <ReferenceLine y={0} stroke="rgba(255,255,255,0.22)" />
+                  )}
+                  {medianVal != null && (
+                    <ReferenceLine
+                      y={medianVal}
+                      stroke="#fbbf24"
+                      strokeDasharray="4 3"
+                      strokeWidth={1.5}
+                      label={{
+                        value: `Med. ${formatPercentEs(medianVal, 1)}`,
+                        position: "insideTopLeft",
+                        fill: "#fbbf24",
+                        fontSize: 11,
+                      }}
                     />
                   )}
-
-                  <circle
-                    cx={p.x}
-                    cy={p.y}
-                    r={isSelected ? "4.5" : "3.5"}
-                    fill="#080b11"
-                    stroke={p.value < 0 ? "#f43f5e" : "#34d399"}
-                    strokeWidth="2"
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const pt = payload[0].payload as {
+                        period: string;
+                        value: number;
+                      };
+                      const diff =
+                        medianVal != null ? pt.value - medianVal : null;
+                      return (
+                        <div className="rounded-lg border border-white/[0.1] bg-[#080b11]/95 px-3 py-2 shadow-xl text-xs space-y-1">
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="font-semibold text-white font-mono tabular-nums">
+                              {pt.period}
+                            </span>
+                            <span className="text-zinc-400">
+                              {selectedMeta.label}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-4 font-mono tabular-nums">
+                            <span className="font-semibold text-white">
+                              {formatPercentEs(pt.value, 1)}
+                            </span>
+                            {diff != null && (
+                              <span
+                                className={
+                                  diff >= 0 ? "text-emerald-400" : "text-rose-400"
+                                }
+                              >
+                                {diff >= 0 ? "+" : ""}
+                                {formatDecimalEs(diff, 1)} pp
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    }}
                   />
+                  <Area
+                    type="monotone"
+                    dataKey="value"
+                    stroke="#34d399"
+                    strokeWidth={2}
+                    fill={`url(#${gradientId})`}
+                    isAnimationActive={false}
+                    dot={{ r: 3.5, fill: "#0e131f", stroke: "#34d399", strokeWidth: 2 }}
+                    activeDot={{ r: 5, fill: "#34d399", stroke: "#f8fafc", strokeWidth: 1.5 }}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
 
-                  {/* Etiqueta con el valor encima o debajo del punto */}
-                  <text
-                    x={p.x}
-                    y={p.value < 0 ? p.y + 11 : p.y - 7}
-                    textAnchor="middle"
-                    fill={isSelected ? "#ffffff" : p.value < 0 ? "#f43f5e" : "#34d399"}
-                    fontSize="8"
-                    fontWeight="bold"
-                    fontFamily="monospace"
-                  >
-                    {p.value.toFixed(1)}%
-                  </text>
-
-                  {/* Etiqueta del periodo en el eje X */}
-                  <text
-                    x={p.x}
-                    y={chartHeight - 12}
-                    textAnchor="middle"
-                    fill={isSelected ? "#ffffff" : "#94a3b8"}
-                    fontSize="9"
-                    fontWeight={isSelected ? "bold" : "normal"}
-                    fontFamily="monospace"
-                  >
-                    {p.period}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        )}
-      </div>
-
-      {/* 4. Leyenda Sobria */}
-      <div className="pt-2 border-t border-white/[0.04] flex items-center justify-between text-[10px] text-zinc-400">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-emerald-400 inline-block" />
-            <span>Tendencia del Margen</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-amber-400 border-t border-dashed inline-block" />
-            <span>Mediana Histórica</span>
+          {/* Leyenda */}
+          <div className="pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+            <div className="flex items-center gap-4">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 bg-emerald-400 inline-block" aria-hidden="true" />
+                <span>Evolución publicada</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  className="w-3 h-0 border-t-2 border-dashed border-amber-400 inline-block"
+                  aria-hidden="true"
+                />
+                <span>Mediana histórica</span>
+              </span>
+            </div>
+            <span className="hidden sm:inline">
+              Haz clic en un punto para comparar con la mediana
+            </span>
           </div>
         </div>
-        <span className="text-[9px] text-zinc-500">
-          Histórico publicado
-        </span>
-      </div>
-    </div>
-    <p className="mt-2 text-[11px] text-zinc-500">ROE/ROIC: saldos medios de apertura y cierre cuando existen; si falta apertura, saldo de cierre. En trimestral se anualiza el flujo ×4, no es rentabilidad anual observada. El ROE puede aumentar por deuda o menor patrimonio. No se estima un coste de capital. Histórico: {history.length} períodos disponibles, sin completar años ausentes.</p>
-    </details>
-    </div>
+      )}
+
+      {/* Nota metodológica ROE/ROIC */}
+      <p className="text-[11px] text-zinc-400 leading-relaxed pt-2 border-t border-white/[0.06]">
+        ROE y ROIC usan saldos medios de apertura y cierre cuando existen (si falta apertura, saldo de cierre). En vista trimestral se anualiza el flujo ×4; no equivale a rentabilidad anual observada. El ROE puede elevarse por apalancamiento o menor patrimonio. Histórico disponible:{" "}
+        <span className="font-mono tabular-nums text-zinc-300">
+          {history.length}
+        </span>{" "}
+        períodos.
+      </p>
+    </section>
   );
 }

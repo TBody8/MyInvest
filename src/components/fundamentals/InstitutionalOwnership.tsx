@@ -3,26 +3,57 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, Legend } from "recharts";
-import { Building2, Award, ChevronDown, ChevronUp, ShieldCheck, TrendingUp, TrendingDown } from "lucide-react";
+import { Building2, Award, ChevronDown, ChevronUp, RotateCw } from "lucide-react";
 import { managerChange, type OwnershipData } from "@/lib/institutionalOwnership";
+import {
+  formatCompactCurrencyEs,
+  formatDecimalEs,
+  formatPercentEs,
+  formatShortDateEs,
+} from "@/lib/fundamentalFormat";
 
-const number = (value: number | null | undefined) =>
-  value === null || value === undefined ? "N/D" : value.toLocaleString("es-ES");
+const formatInt = (value: number | null | undefined) =>
+  value === null || value === undefined || !Number.isFinite(value)
+    ? "N/D"
+    : value.toLocaleString("es-ES");
 
-const percent = (value: number | null | undefined) =>
-  value === null || value === undefined ? "N/D" : `${value > 0 ? "+" : ""}${value.toFixed(1)}%`;
-
-const formatUsd = (val: number) => {
-  if (Math.abs(val) >= 1_000_000_000) return `$${(val / 1_000_000_000).toFixed(2)}B`;
-  if (Math.abs(val) >= 1_000_000) return `$${(val / 1_000_000).toFixed(1)}M`;
-  if (Math.abs(val) >= 1_000) return `$${(val / 1_000).toFixed(1)}k`;
-  return `$${val.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
-};
+function OwnershipTooltip({
+  active,
+  payload,
+  label,
+}: {
+  active?: boolean;
+  payload?: Array<{ name?: string; value?: number | null; color?: string }>;
+  label?: string;
+}) {
+  if (!active || !payload || !payload.length) return null;
+  return (
+    <div className="rounded-xl border border-white/[0.1] bg-[#0b101b] p-2.5 text-xs shadow-xl space-y-1.5">
+      <p className="font-mono tabular-nums text-[11px] text-zinc-300 border-b border-white/[0.07] pb-1">
+        {label}
+      </p>
+      {payload.map((entry, idx) => (
+        <div key={idx} className="flex items-center justify-between gap-4 text-[11px]">
+          <span className="flex items-center gap-1.5 font-sans text-zinc-300">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: entry.color || "#38bdf8" }}
+            />
+            {entry.name}
+          </span>
+          <span className="font-mono tabular-nums font-medium text-white">
+            {formatInt(entry.value)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
   const [showMutualFunds, setShowMutualFunds] = useState(false);
 
-  const { data, isPending, error, refetch } = useQuery<OwnershipData>({
+  const { data, isPending, isFetching, error, refetch } = useQuery<OwnershipData>({
     queryKey: ["company-ownership", ticker],
     queryFn: async () => {
       const res = await fetch(`/api/fundamentals/ownership?ticker=${encodeURIComponent(ticker)}`);
@@ -40,174 +71,198 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
   const mutualFunds = data?.mutualFunds || [];
 
   const latest = [...history].reverse().find((p) => p.managers !== null);
-  const previous = latest
-    ? history.find((p) => {
-        const current = new Date(`${latest.date}T00:00:00Z`);
-        const old = new Date(`${p.date}T00:00:00Z`);
-        return (
-          (current.getUTCFullYear() - old.getUTCFullYear()) * 12 +
-            current.getUTCMonth() -
-            old.getUTCMonth() ===
-          3
-        );
-      })
-    : undefined;
+  const isEmpty =
+    !isPending &&
+    !error &&
+    !signals &&
+    history.length === 0 &&
+    topHolders.length === 0 &&
+    superinvestors.length === 0 &&
+    mutualFunds.length === 0;
 
-  const priorYear = latest
-    ? history.find(
-        (p) =>
-          Number(p.date.slice(0, 4)) === Number(latest.date.slice(0, 4)) - 1 &&
-          p.date.slice(4) === latest.date.slice(4)
-      )
-    : undefined;
-
-  const yoy =
-    latest &&
-    priorYear &&
-    !latest.combined &&
-    !priorYear.combined &&
-    !latest.confidential &&
-    !priorYear.confidential &&
-    latest.managers !== null &&
-    priorYear.managers !== null &&
-    priorYear.managers > 0
-      ? (latest.managers / priorYear.managers - 1) * 100
-      : null;
+  const focusRing =
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 focus-visible:ring-offset-1 focus-visible:ring-offset-[#080b11]";
 
   return (
-    <section
-      className="p-3 sm:p-4 rounded-2xl bg-[#080b11]/90 border border-white/10 space-y-3 font-mono text-xs"
-      aria-label="Propiedad institucional"
-    >
+    <section className="space-y-4 font-sans text-xs" aria-label="Propiedad institucional">
       {/* Cabecera */}
-      <div className="flex items-center justify-between flex-wrap gap-2 pb-2.5 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-sky-400 shrink-0">
-            <Building2 className="w-3.5 h-3.5" />
+      <div className="flex items-start justify-between flex-wrap gap-3 pb-3 border-b border-white/[0.07]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.07] flex items-center justify-center text-sky-400 shrink-0">
+            <Building2 aria-hidden="true" className="w-3.5 h-3.5" />
           </div>
-          <div>
-            <h3 className="text-xs sm:text-sm font-semibold text-white">
-              {ticker} · Fondos y Propiedad Institucional (SEC 13F)
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-white">
+              <span className="font-mono tabular-nums text-sky-300">{ticker}</span> · Fondos y
+              propiedad institucional (SEC 13F)
             </h3>
-            <span className="text-[10px] text-zinc-500 font-sans">
+            <p className="text-[11px] text-zinc-400">
               Tenencia de grandes fondos, superinversores y capital profesional
-            </span>
+            </p>
           </div>
         </div>
 
-        {signals?.date && (
-          <span className="px-2 py-0.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[10px] text-zinc-400">
-            Cierre: {signals.date}
-          </span>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {signals?.date && (
+            <span className="px-2 py-1 rounded-lg bg-white/[0.03] border border-white/[0.07] text-[11px] text-zinc-400">
+              Cierre:{" "}
+              <span className="font-mono tabular-nums text-zinc-200">{signals.date}</span>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+            aria-label="Actualizar datos institucionales"
+            title="Actualizar datos institucionales"
+            className={`w-8 h-8 rounded-lg border border-white/[0.08] bg-white/[0.03] flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/[0.06] disabled:opacity-40 transition-colors ${focusRing}`}
+          >
+            <RotateCw aria-hidden="true" className={`w-3.5 h-3.5 ${isFetching ? "animate-spin" : ""}`} />
+          </button>
+        </div>
       </div>
 
       <details className="text-xs text-zinc-400">
-        <summary className="cursor-pointer text-zinc-300 hover:text-white transition-colors">
+        <summary
+          className={`cursor-pointer text-zinc-300 hover:text-white transition-colors rounded w-fit ${focusRing}`}
+        >
           ¿Cómo interpretar estos datos? (SEC 13F / N-PORT)
         </summary>
-        <div className="mt-2 space-y-1.5 leading-relaxed text-[11px] bg-white/[0.02] p-2.5 rounded-xl border border-white/[0.06]">
+        <div className="mt-2 space-y-1.5 leading-relaxed text-[11px] text-zinc-400 border-l-2 border-white/[0.1] pl-3">
           <p>
-            • <strong>SEC Form 13F</strong>: Declaración trimestral obligatoria de gestores institucionales con más de $100M bajo gestión (BlackRock, Vanguard, Berkshire Hathaway, etc.).
+            <strong className="text-zinc-200 font-medium">SEC Form 13F</strong>: declaración
+            trimestral obligatoria de gestores institucionales con más de 100 M USD bajo gestión
+            (BlackRock, Vanguard, Berkshire Hathaway, etc.).
           </p>
           <p>
-            • Se publica hasta 45 días tras el cierre del trimestre y refleja posiciones largas en renta variable estadounidense.
+            Se publica hasta 45 días tras el cierre del trimestre y refleja posiciones largas en
+            renta variable estadounidense.
           </p>
         </div>
       </details>
 
-      {isPending && <p className="text-xs text-zinc-400 py-3">Consultando titularidad institucional y declaraciones 13F…</p>}
+      {isPending && (
+        <p className="text-xs text-zinc-400 py-3" role="status">
+          Consultando titularidad institucional y declaraciones 13F…
+        </p>
+      )}
 
       {error && (
-        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 space-y-1">
+        <div
+          role="alert"
+          className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-200 space-y-1.5"
+        >
           <p className="text-xs">{error.message}</p>
-          <button className="underline text-[10px]" onClick={() => refetch()}>
+          <button
+            type="button"
+            className={`underline text-[11px] text-amber-100 hover:text-white rounded ${focusRing}`}
+            onClick={() => void refetch()}
+          >
             Reintentar
           </button>
         </div>
       )}
 
       {data?.message && <p className="text-xs text-amber-200">{data.message}</p>}
-      {data?.warnings.map((w) => (
+      {data?.warnings?.map((w) => (
         <p key={w} className="text-xs text-amber-200">
           {w}
         </p>
       ))}
 
-      {/* 1. Métricas Principales (KPIs de Propiedad) */}
+      {isEmpty && (
+        <div className="py-5 border-y border-white/[0.06] text-center space-y-2">
+          <p className="text-xs text-zinc-400">
+            No se han encontrado registros institucionales 13F / N-PORT disponibles para{" "}
+            <span className="font-mono text-zinc-200">{ticker}</span>.
+          </p>
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs text-zinc-300 hover:text-white hover:bg-white/[0.06] transition-colors ${focusRing}`}
+          >
+            <RotateCw aria-hidden="true" className="w-3.5 h-3.5" />
+            <span>Reintentar consulta</span>
+          </button>
+        </div>
+      )}
+
+      {/* 1. Métricas Principales (banda plana con divisores hairline, sin card-in-card) */}
       {signals && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-          <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-0.5">
-            <span className="text-[10px] text-zinc-500 block">% Institucional</span>
-            <strong className="text-sm sm:text-base font-bold text-sky-400 block">
-              {signals.institutionalPct !== null && signals.institutionalPct !== undefined
-                ? `${signals.institutionalPct.toFixed(1)}%`
-                : "N/D"}
+        <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06] border-y border-white/[0.07]">
+          <div className="py-3 px-2 sm:px-3 space-y-0.5">
+            <span className="text-[11px] text-zinc-400 block">% institucional</span>
+            <strong className="font-mono tabular-nums text-sm sm:text-base font-semibold text-sky-400 block">
+              {formatPercentEs(signals.institutionalPct, 1)}
             </strong>
-            <span className="text-[9px] text-zinc-500">Capital profesional</span>
+            <span className="text-[11px] text-zinc-400 block">Capital profesional</span>
           </div>
 
-          <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-0.5">
-            <span className="text-[10px] text-zinc-500 block">% Insiders Directivos</span>
-            <strong className="text-sm sm:text-base font-bold text-emerald-400 block">
-              {signals.insidersPct !== null && signals.insidersPct !== undefined
-                ? `${signals.insidersPct.toFixed(1)}%`
-                : "N/D"}
+          <div className="py-3 px-2 sm:px-3 space-y-0.5">
+            <span className="text-[11px] text-zinc-400 block">% insiders directivos</span>
+            <strong className="font-mono tabular-nums text-sm sm:text-base font-semibold text-emerald-400 block">
+              {formatPercentEs(signals.insidersPct, 1)}
             </strong>
-            <span className="text-[9px] text-zinc-500">Fundadores y ejecutivos</span>
+            <span className="text-[11px] text-zinc-400 block">Fundadores y ejecutivos</span>
           </div>
 
-          <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-0.5">
-            <span className="text-[10px] text-zinc-500 block">Total Gestores</span>
-            <strong className="text-sm sm:text-base font-bold text-zinc-200 block">
-              {signals.institutionsCount ? number(signals.institutionsCount) : (latest?.managers ? number(latest.managers) : "N/D")}
+          <div className="py-3 px-2 sm:px-3 space-y-0.5">
+            <span className="text-[11px] text-zinc-400 block">Total gestores</span>
+            <strong className="font-mono tabular-nums text-sm sm:text-base font-semibold text-zinc-100 block">
+              {signals.institutionsCount
+                ? formatInt(signals.institutionsCount)
+                : latest?.managers
+                  ? formatInt(latest.managers)
+                  : "N/D"}
             </strong>
-            <span className="text-[9px] text-zinc-500">Fondos declarantes</span>
+            <span className="text-[11px] text-zinc-400 block">Fondos declarantes</span>
           </div>
 
-          <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] space-y-0.5">
-            <span className="text-[10px] text-zinc-500 block">Concentración Top 10</span>
-            <strong className="text-sm sm:text-base font-bold text-amber-300 block">
-              {signals.topTenSharePct !== null && signals.topTenSharePct !== undefined
-                ? `${signals.topTenSharePct.toFixed(1)}%`
-                : "N/D"}
+          <div className="py-3 px-2 sm:px-3 space-y-0.5">
+            <span className="text-[11px] text-zinc-400 block">Concentración top 10</span>
+            <strong className="font-mono tabular-nums text-sm sm:text-base font-semibold text-amber-300 block">
+              {formatPercentEs(signals.topTenSharePct, 1)}
             </strong>
-            <span className="text-[9px] text-zinc-500">Ponderación top 10</span>
+            <span className="text-[11px] text-zinc-400 block">Ponderación top 10</span>
           </div>
         </div>
       )}
 
-      {/* 2. Sección Opción 2: Superinversores Detectados (Copycat 13F) */}
+      {/* 2. Superinversores detectados */}
       {superinvestors.length > 0 && (
-        <div className="p-3 rounded-xl bg-amber-500/[0.05] border border-amber-500/20 space-y-2">
-          <div className="flex items-center gap-2 text-amber-400 font-bold text-[11px]">
-            <Award className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>Superinversores Legendarios Detectados en Cartera (Copycat 13F)</span>
+        <div className="space-y-2.5 pt-1">
+          <div className="flex items-center gap-2 text-amber-300 font-medium text-xs">
+            <Award aria-hidden="true" className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Superinversores detectados en cartera (Copycat 13F)</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:gap-x-6 border-y border-white/[0.07]">
             {superinvestors.map((s, idx) => (
               <div
                 key={idx}
-                className="p-2 rounded-lg bg-black/40 border border-amber-500/20 flex items-center justify-between gap-2"
+                className="py-2.5 flex items-center justify-between gap-3 border-b border-white/[0.06] last:border-b-0"
               >
-                <div>
-                  <span className="font-bold text-white text-[11px] block">{s.superinvestor}</span>
-                  <span className="text-[10px] text-zinc-400">
-                    {number(s.shares)} accs · {formatUsd(s.value)}
+                <div className="min-w-0">
+                  <span className="font-medium text-white text-xs block truncate">
+                    {s.superinvestor}
+                  </span>
+                  <span className="text-[11px] text-zinc-400 font-mono tabular-nums">
+                    {formatInt(s.shares)} accs · {formatCompactCurrencyEs(s.value, "USD")}
                   </span>
                 </div>
                 <div className="text-right shrink-0">
-                  <span className="text-[10px] font-bold text-amber-300 block">{s.pctHeld.toFixed(2)}% empresa</span>
+                  <span className="text-[11px] font-mono tabular-nums font-medium text-amber-300 block">
+                    {formatPercentEs(s.pctHeld, 2)} empresa
+                  </span>
                   <span
-                    className={`text-[9px] font-bold ${
+                    className={`text-[11px] font-mono tabular-nums font-medium ${
                       s.pctChange > 0
                         ? "text-emerald-400"
                         : s.pctChange < 0
-                        ? "text-rose-400"
-                        : "text-zinc-400"
+                          ? "text-rose-400"
+                          : "text-zinc-400"
                     }`}
                   >
-                    {s.pctChange > 0 ? `+${s.pctChange}%` : s.pctChange < 0 ? `${s.pctChange}%` : "Mantiene"}
+                    {s.pctChange !== 0 ? formatPercentEs(s.pctChange, 1, true) : "Mantiene"}
                   </span>
                 </div>
               </div>
@@ -218,19 +273,35 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
 
       {/* 3. Gráfico Histórico si existe */}
       {history.length > 0 && (
-        <>
+        <div className="space-y-4">
           <div className="h-56 w-full" data-testid="ownership-chart">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={history} margin={{ top: 10, right: 15, bottom: 5, left: 0 }}>
-                <XAxis dataKey="date" tickFormatter={(d) => String(d).slice(0, 7)} minTickGap={30} fontSize={10} />
-                <YAxis width={45} fontSize={10} allowDecimals={false} />
-                <Tooltip />
-                <Legend />
+              <LineChart data={history} margin={{ top: 10, right: 16, bottom: 5, left: 0 }}>
+                <XAxis
+                  dataKey="date"
+                  tickFormatter={(d) => String(d).slice(0, 7)}
+                  minTickGap={30}
+                  fontSize={11}
+                  stroke="#a1a1aa"
+                  tickLine={false}
+                  axisLine={{ stroke: "#ffffff", strokeOpacity: 0.08 }}
+                />
+                <YAxis
+                  width={48}
+                  fontSize={11}
+                  stroke="#a1a1aa"
+                  allowDecimals={false}
+                  tickLine={false}
+                  axisLine={{ stroke: "#ffffff", strokeOpacity: 0.08 }}
+                />
+                <Tooltip content={<OwnershipTooltip />} />
+                <Legend wrapperStyle={{ fontSize: "11px", color: "#a1a1aa" }} />
                 <Line
                   type="linear"
                   dataKey="managers"
                   name="Gestores 13F"
                   stroke="#38bdf8"
+                  strokeWidth={1.8}
                   connectNulls={false}
                   isAnimationActive={false}
                 />
@@ -239,6 +310,7 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
                   dataKey="funds"
                   name="Fondos N-PORT"
                   stroke="#a78bfa"
+                  strokeWidth={1.8}
                   connectNulls={false}
                   isAnimationActive={false}
                 />
@@ -246,90 +318,111 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
             </ResponsiveContainer>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto border-t border-white/[0.07]">
             <table className="w-full text-xs text-left whitespace-nowrap">
               <caption className="sr-only">Evolución trimestral de tenedores declarados</caption>
-              <thead className="text-zinc-400">
+              <thead className="text-zinc-400 border-b border-white/[0.07]">
                 <tr>
-                  <th className="p-2">Cierre</th>
-                  <th className="p-2">Fondos N-PORT</th>
-                  <th className="p-2">Gestores 13F</th>
-                  <th className="p-2">Δ gestores</th>
-                  <th className="p-2">Acciones 13F</th>
-                  <th className="p-2">Δ acciones comparable</th>
-                  <th className="p-2">Cobertura</th>
+                  <th className="py-2 pr-3 font-medium">Cierre</th>
+                  <th className="py-2 px-3 font-medium text-right">Fondos N-PORT</th>
+                  <th className="py-2 px-3 font-medium text-right">Gestores 13F</th>
+                  <th className="py-2 px-3 font-medium text-right">Δ gestores</th>
+                  <th className="py-2 px-3 font-medium text-right">Acciones 13F</th>
+                  <th className="py-2 px-3 font-medium text-right">Δ acciones comparable</th>
+                  <th className="py-2 pl-3 font-medium">Cobertura</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-white/[0.06]">
                 {history.map((p, i) => (
-                  <tr key={p.date} className="border-t border-white/10">
-                    <td className="p-2">{p.date}</td>
-                    <td className="p-2">{number(p.funds)}</td>
-                    <td className="p-2">{number(p.managers)}</td>
-                    <td className="p-2">{number(managerChange(p, history[i - 1]))}</td>
-                    <td className="p-2">{number(p.shares)}</td>
-                    <td className="p-2">{percent(p.comparableSharesChangePct)}</td>
-                    <td className="p-2">
+                  <tr key={p.date} className="hover:bg-white/[0.02] transition-colors">
+                    <td className="py-2 pr-3 font-mono tabular-nums text-zinc-200">{p.date}</td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-300">
+                      {formatInt(p.funds)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-200">
+                      {formatInt(p.managers)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-300">
+                      {formatInt(managerChange(p, history[i - 1]))}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-300">
+                      {formatInt(p.shares)}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-300">
+                      {formatPercentEs(p.comparableSharesChangePct, 1, true)}
+                    </td>
+                    <td className="py-2 pl-3 text-zinc-400">
                       {p.managers === null
                         ? "Solo fondos"
                         : p.combined
-                        ? "Mixto / incompleto"
-                        : p.confidential
-                        ? "Con posiciones confidenciales"
-                        : "Trimestre cerrado"}
+                          ? "Mixto / incompleto"
+                          : p.confidential
+                            ? "Con posiciones confidenciales"
+                            : "Trimestre cerrado"}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </>
+        </div>
       )}
 
       {/* 4. Tabla de Mayores Tenedores Institucionales */}
       {topHolders.length > 0 && (
-        <div className="space-y-1.5 pt-1">
-          <div className="flex items-center justify-between text-zinc-300 font-bold text-[11px]">
-            <span>Mayores Gestores Institucionales (Top 10)</span>
-            <span className="text-[10px] text-zinc-500 font-normal">Declaración Form 13F</span>
+        <div className="space-y-2 pt-1">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <h4 className="font-medium text-zinc-200">Mayores gestores institucionales (Top 10)</h4>
+            <span className="text-[11px] text-zinc-400">Declaración Form 13F</span>
           </div>
 
-          <div className="overflow-x-auto rounded-xl border border-white/[0.06]">
-            <table className="w-full text-left text-[11px]">
-              <thead className="bg-white/[0.04] text-zinc-400 border-b border-white/[0.06]">
+          <div className="overflow-x-auto border-y border-white/[0.07]">
+            <table className="w-full text-left text-xs">
+              <thead className="text-zinc-400 border-b border-white/[0.07]">
                 <tr>
-                  <th className="py-2 px-3">Gestora / Institución</th>
-                  <th className="py-2 px-3 text-right">Acciones</th>
-                  <th className="py-2 px-3 text-right">Valor Mercado</th>
-                  <th className="py-2 px-3 text-right">% Empresa</th>
-                  <th className="py-2 px-3 text-right">Δ Trimestre</th>
+                  <th className="py-2 pr-3 font-medium">Gestora / Institución</th>
+                  <th className="py-2 px-3 text-right font-medium">Acciones</th>
+                  <th className="py-2 px-3 text-right font-medium">Valor mercado</th>
+                  <th className="py-2 px-3 text-right font-medium">% empresa</th>
+                  <th className="py-2 pl-3 text-right font-medium">Δ trimestre</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-white/[0.04]">
+              <tbody className="divide-y divide-white/[0.06]">
                 {topHolders.map((h, i) => {
                   const isPositive = h.pctChange > 0;
                   const isNegative = h.pctChange < 0;
                   return (
                     <tr key={i} className="hover:bg-white/[0.02] transition-colors">
-                      <td className="py-2 px-3 text-white font-medium whitespace-nowrap">
+                      <td className="py-2 pr-3 text-white font-medium whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
                           {h.superinvestor && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" title="Superinversor" />
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0"
+                              title="Superinversor"
+                            />
                           )}
                           <span>{h.holder}</span>
                         </div>
                       </td>
-                      <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">{number(h.shares)}</td>
-                      <td className="py-2 px-3 text-right text-sky-400 font-bold whitespace-nowrap">
-                        {formatUsd(h.value)}
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-300 whitespace-nowrap">
+                        {formatInt(h.shares)}
                       </td>
-                      <td className="py-2 px-3 text-right text-zinc-200 whitespace-nowrap">{h.pctHeld.toFixed(2)}%</td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-sky-400 font-medium whitespace-nowrap">
+                        {formatCompactCurrencyEs(h.value, "USD")}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-200 whitespace-nowrap">
+                        {formatPercentEs(h.pctHeld, 2)}
+                      </td>
                       <td
-                        className={`py-2 px-3 text-right font-bold whitespace-nowrap ${
-                          isPositive ? "text-emerald-400" : isNegative ? "text-rose-400" : "text-zinc-500"
+                        className={`py-2 pl-3 text-right font-mono tabular-nums font-medium whitespace-nowrap ${
+                          isPositive
+                            ? "text-emerald-400"
+                            : isNegative
+                              ? "text-rose-400"
+                              : "text-zinc-400"
                         }`}
                       >
-                        {isPositive ? `+${h.pctChange.toFixed(1)}%` : isNegative ? `${h.pctChange.toFixed(1)}%` : "0.0%"}
+                        {formatPercentEs(h.pctChange, 1, true)}
                       </td>
                     </tr>
                   );
@@ -342,42 +435,61 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
 
       {/* 5. Desplegable de Fondos Mutuos Principales */}
       {mutualFunds.length > 0 && (
-        <div className="pt-1">
+        <div className="pt-1 space-y-2">
           <button
+            type="button"
             onClick={() => setShowMutualFunds(!showMutualFunds)}
-            className="w-full flex items-center justify-between p-2 rounded-xl bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.06] text-zinc-300 transition-colors"
+            aria-expanded={showMutualFunds}
+            className={`w-full flex items-center justify-between py-2.5 px-3 rounded-lg bg-white/[0.02] hover:bg-white/[0.04] border border-white/[0.07] text-zinc-200 transition-colors ${focusRing}`}
           >
-            <span className="font-bold text-[11px]">
-              {showMutualFunds ? "Ocultar" : "Ver"} principales Fondos Indexados y ETFs ({mutualFunds.length})
+            <span className="font-medium text-xs">
+              {showMutualFunds ? "Ocultar" : "Ver"} principales fondos indexados y ETFs (
+              <span className="font-mono tabular-nums">{mutualFunds.length}</span>)
             </span>
-            {showMutualFunds ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {showMutualFunds ? (
+              <ChevronUp aria-hidden="true" className="w-4 h-4 text-zinc-400" />
+            ) : (
+              <ChevronDown aria-hidden="true" className="w-4 h-4 text-zinc-400" />
+            )}
           </button>
 
           {showMutualFunds && (
-            <div className="mt-2 overflow-x-auto rounded-xl border border-white/[0.06] max-h-56 overflow-y-auto">
-              <table className="w-full text-left text-[11px]">
-                <thead className="bg-white/[0.04] text-zinc-400 border-b border-white/[0.06] sticky top-0">
+            <div className="overflow-x-auto border-y border-white/[0.07] max-h-60 overflow-y-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#0b101b] text-zinc-400 border-b border-white/[0.07] sticky top-0">
                   <tr>
-                    <th className="py-2 px-3">Fondo / ETF</th>
-                    <th className="py-2 px-3 text-right">Acciones</th>
-                    <th className="py-2 px-3 text-right">Valor Mercado</th>
-                    <th className="py-2 px-3 text-right">% Cartera</th>
-                    <th className="py-2 px-3 text-right">Δ Trimestre</th>
+                    <th className="py-2 pr-3 font-medium">Fondo / ETF</th>
+                    <th className="py-2 px-3 text-right font-medium">Acciones</th>
+                    <th className="py-2 px-3 text-right font-medium">Valor mercado</th>
+                    <th className="py-2 px-3 text-right font-medium">% cartera</th>
+                    <th className="py-2 pl-3 text-right font-medium">Δ trimestre</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.04]">
+                <tbody className="divide-y divide-white/[0.06]">
                   {mutualFunds.map((mf, i) => (
                     <tr key={i} className="hover:bg-white/[0.02] transition-colors">
-                      <td className="py-2 px-3 text-zinc-200 whitespace-nowrap">{mf.holder}</td>
-                      <td className="py-2 px-3 text-right text-zinc-400 whitespace-nowrap">{number(mf.shares)}</td>
-                      <td className="py-2 px-3 text-right text-sky-400 whitespace-nowrap">{formatUsd(mf.value)}</td>
-                      <td className="py-2 px-3 text-right text-zinc-300 whitespace-nowrap">{mf.pctHeld.toFixed(2)}%</td>
+                      <td className="py-2 pr-3 text-zinc-200 whitespace-nowrap">{mf.holder}</td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-400 whitespace-nowrap">
+                        {formatInt(mf.shares)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-sky-400 whitespace-nowrap">
+                        {formatCompactCurrencyEs(mf.value, "USD")}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-300 whitespace-nowrap">
+                        {formatPercentEs(mf.pctHeld, 2)}
+                      </td>
                       <td
-                        className={`py-2 px-3 text-right font-bold whitespace-nowrap ${
-                          mf.pctChange > 0 ? "text-emerald-400" : mf.pctChange < 0 ? "text-rose-400" : "text-zinc-500"
+                        className={`py-2 pl-3 text-right font-mono tabular-nums font-medium whitespace-nowrap ${
+                          mf.pctChange > 0
+                            ? "text-emerald-400"
+                            : mf.pctChange < 0
+                              ? "text-rose-400"
+                              : "text-zinc-400"
                         }`}
                       >
-                        {mf.pctChange > 0 ? `+${mf.pctChange.toFixed(1)}%` : mf.pctChange < 0 ? `${mf.pctChange.toFixed(1)}%` : "0.0%"}
+                        {mf.pctChange === 0
+                          ? `${formatDecimalEs(0, 1)}%`
+                          : formatPercentEs(mf.pctChange, 1, true)}
                       </td>
                     </tr>
                   ))}
@@ -390,8 +502,10 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
 
       {/* Pie de datos */}
       {data && (
-        <p className="text-[10px] text-zinc-500 pt-1">
-          {data.source} · Consultado {new Date(data.retrievedAt).toLocaleString("es-ES")}. Datos oficiales extraídos de declaraciones trimestrales Form 13F / N-PORT ante la SEC.
+        <p className="text-[11px] text-zinc-400 pt-1">
+          {data.source} · Consultado{" "}
+          <span className="font-mono tabular-nums">{formatShortDateEs(data.retrievedAt)}</span>.
+          Datos oficiales extraídos de declaraciones trimestrales Form 13F / N-PORT ante la SEC.
         </p>
       )}
     </section>

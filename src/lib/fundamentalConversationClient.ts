@@ -1,6 +1,6 @@
 "use client";
 
-import type { AnalysisAction, AnalysisResponse, SavedThesis } from "@/types/fundamentalAnalysis";
+import type { AnalysisAction, AnalysisResponse, QuizSubmission, SavedThesis } from "@/types/fundamentalAnalysis";
 import type { FundamentalPeriodType } from "@/types/fundamentals";
 
 export type ConversationState = {
@@ -17,6 +17,7 @@ export const EMPTY_CONVERSATION: ConversationState = {
   responses: [], question: "", error: "", notice: "", busy: false, pending: null, readOnly: false, interrupted: false,
 };
 const PREFIX = "fundamental-conversation-v1:";
+const DRAFT_PREFIX = "fundamental-draft-v1:";
 const entries = new Map<string, ConversationState>();
 const hydrated = new Set<string>();
 const listeners = new Map<string, Set<() => void>>();
@@ -67,9 +68,17 @@ export function hydrateConversation(ticker: string, period: FundamentalPeriodTyp
   const key = conversationKey(ticker, period);
   if (hydrated.has(key) || typeof window === "undefined") return getConversation(key);
   hydrated.add(key);
+  let draft = "";
+  try {
+    draft = (localStorage.getItem(DRAFT_PREFIX + key) || "").slice(0, 3000);
+  } catch {
+    draft = "";
+  }
   try {
     const raw = localStorage.getItem(PREFIX + key);
-    if (!raw) return getConversation(key);
+    if (!raw) {
+      return draft ? publish(key, { question: draft }, false) : getConversation(key);
+    }
     const saved = JSON.parse(raw);
     if (saved.version !== 1 || !Array.isArray(saved.turns) || saved.turns.length > 20
       || (saved.turns.length && (saved.snapshot?.ticker !== ticker || saved.snapshot?.period !== period
@@ -83,28 +92,46 @@ export function hydrateConversation(ticker: string, period: FundamentalPeriodTyp
       sessionId: saved.sessionId,
       expiresAt: saved.expiresAt, persistenceNotice: saved.persistenceNotice,
     })) as AnalysisResponse[];
+    const restoredQuestion = draft || (typeof saved.question === "string" ? saved.question.slice(0, 3000) : "");
     return publish(key, {
-      responses, question: typeof saved.question === "string" ? saved.question.slice(0, 3000) : "",
+      responses, question: restoredQuestion,
       readOnly: !!saved.readOnly || (!!saved.expiresAt && saved.expiresAt <= Date.now()),
       interrupted: !!saved.interrupted,
       error: saved.interrupted ? "La última consulta se interrumpió al salir. No se volverá a enviar automáticamente." : "",
     }, false);
   } catch {
-    return publish(key, { error: "No se pudo restaurar la conversación guardada. Puedes iniciar una nueva lectura.", interrupted: true }, false);
+    return publish(key, { question: draft, error: "No se pudo restaurar la conversación guardada. Puedes iniciar una nueva lectura.", interrupted: true }, false);
   }
 }
-export function setConversationQuestion(key: string, question: string) { publish(key, { question }); }
+// Persist draft text in its own tiny key (O(1)) instead of serializing the whole snapshot + pruning 30 conversations on every keystroke.
+export function setConversationQuestion(key: string, question: string) {
+  publish(key, { question }, false);
+  if (typeof window === "undefined") return;
+  try {
+    if (question) localStorage.setItem(DRAFT_PREFIX + key, question.slice(0, 3000));
+    else localStorage.removeItem(DRAFT_PREFIX + key);
+  } catch {
+    // Ignore storage errors for transient drafts.
+  }
+}
 export function setConversationError(key: string, error: string) { publish(key, { error }, false); }
 
 /** Requests belong to the conversation, not the mounted drawer. Navigating
  * away does not abort a paid generation or discard its result.
  */
-export async function sendConversation(ticker: string, period: FundamentalPeriodType, action: AnalysisAction, thesis?: SavedThesis) {
+export async function sendConversation(
+  ticker: string,
+  period: FundamentalPeriodType,
+  action: AnalysisAction,
+  thesis?: SavedThesis,
+  quizSubmission?: QuizSubmission,
+) {
   const key = conversationKey(ticker, period);
   const state = hydrateConversation(ticker, period);
   const current = state.responses.at(-1);
   if (state.busy || (action === "analyze" && current) || (action !== "analyze" && (!current || state.readOnly))) return;
   if (action === "chat" && !state.question.trim()) return;
+  if (action === "grade_quiz" && (!quizSubmission || !quizSubmission.questions.length)) return;
   publish(key, { busy: true, pending: action, error: "", interrupted: false });
   try {
     const response = await fetch("/api/ai/fundamentals", {
@@ -114,6 +141,7 @@ export async function sendConversation(ticker: string, period: FundamentalPeriod
         ...(current ? { sessionId: current.sessionId } : {}),
         ...(action === "chat" ? { question: state.question.trim() } : {}),
         ...(action === "review" && thesis ? { thesis, thesisConsent: true } : {}),
+        ...(action === "grade_quiz" && quizSubmission ? { quizSubmission } : {}),
       }),
     });
     const body = await response.json();
@@ -123,9 +151,13 @@ export async function sendConversation(ticker: string, period: FundamentalPeriod
     }
     const next = body as AnalysisResponse;
     if (next.snapshot.ticker !== ticker || next.snapshot.period !== period) throw new Error("La respuesta no corresponde a esta empresa y período.");
+    const clearQuestion = action === "chat" && getConversation(key).question === state.question;
+    if (clearQuestion && typeof window !== "undefined") {
+      try { localStorage.removeItem(DRAFT_PREFIX + key); } catch { /* ignore */ }
+    }
     publish(key, {
       responses: [...getConversation(key).responses, next],
-      ...(action === "chat" && getConversation(key).question === state.question ? { question: "" } : {}),
+      ...(clearQuestion ? { question: "" } : {}),
     });
     return next;
   } catch (error) {
@@ -146,7 +178,10 @@ export async function deleteConversation(ticker: string, period: FundamentalPeri
       return false;
     }
   }
-  try { localStorage.removeItem(PREFIX + key); }
+  try {
+    localStorage.removeItem(PREFIX + key);
+    localStorage.removeItem(DRAFT_PREFIX + key);
+  }
   catch {
     setConversationError(key, "No se pudo borrar la copia del navegador. Comprueba sus permisos de almacenamiento.");
     return false;

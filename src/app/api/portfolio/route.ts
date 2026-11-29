@@ -9,21 +9,16 @@ import {
 import {
   calculateRealProfit,
   computePortfolioMetrics,
-  generateMonthlyHeatmap,
-  fetchSp500PeriodReturn,
 } from "@/lib/calculations";
 import { buildRealPortfolioHistory, clearCandleCache } from "@/lib/marketHistory";
 import { getRevolutPositions, getRevolutChartPoints, getRevolutTrades } from "@/lib/revolut";
 import { clearQuoteCache, getLiveEurUsdRate } from "@/lib/quotes";
-import {
-  calculatePreciseTWR,
-  calculateMaxDrawdown,
-  calculatePortfolioDiversification,
-  getUpcomingEarnings,
-} from "@/lib/analytics";
-import prisma from "@/lib/db";
+import { calculatePortfolioDiversification, getUpcomingEarnings } from "@/lib/analytics";
 import { DashboardData, Timeframe, ChartPoint, ChartEvent, BrokerFilter, T212Position, T212Transaction, PortfolioMetrics } from "@/types/trading212";
+import type { DatedRevolutTrade } from "@/lib/revolutAccounting";
+import { buildTradeActivity } from "@/lib/tradeActivity";
 import { attachChartEvents } from "@/lib/chartEvents";
+import { capitalWeight } from "@/lib/capitalWeight";
 
 export const dynamic = "force-dynamic";
 
@@ -33,14 +28,18 @@ export const dynamic = "force-dynamic";
 function computeDailyChangeFromPositions(
   positions: T212Position[],
   totalValue: number
-): { amount: number; pct: number } {
-  if (positions.length === 0 || totalValue <= 0) return { amount: 0, pct: 0 };
+): { amount: number | null; pct: number | null } {
+  if (totalValue <= 0) return { amount: 0, pct: 0 };
+  if (positions.length === 0) return { amount: null, pct: null };
 
   let totalDeltaEur = 0;
   for (const pos of positions) {
     const val = pos.currentValue ?? ((pos.currentPrice || 0) * (pos.quantity || 0));
     const changePct = pos.dailyChangePct;
-    if (val > 0 && changePct != null && Number.isFinite(changePct)) {
+    if (val > 0 && (changePct == null || !Number.isFinite(changePct) || changePct <= -100)) {
+      return { amount: null, pct: null };
+    }
+    if (val > 0 && changePct != null) {
       // previousVal = val / (1 + changePct / 100)
       // delta = val - previousVal
       const prevVal = val / (1 + changePct / 100);
@@ -53,94 +52,48 @@ function computeDailyChangeFromPositions(
   return { amount: Number(totalDeltaEur.toFixed(2)), pct };
 }
 
-/**
- * Combina curvas de ambos brokers alineando estrictamente por FECHA/TIMESTAMP (con forward-fill para evitar caídas artificiales a cero)
- */
-function mergeChartDataByDate(
-  t212Points: ChartPoint[],
-  revPoints: ChartPoint[],
-  finalTotalValue: number,
-  finalTotalInvested: number,
-  finalRealProfit: number,
-  timeframe: Timeframe
-): ChartPoint[] {
-  if (!t212Points || t212Points.length === 0) return revPoints || [];
-  if (!revPoints || revPoints.length === 0) return t212Points || [];
-
-  const isIntraday = timeframe === "D";
-  const map = new Map<string, { t212?: ChartPoint; rev?: ChartPoint; order: number; date: string; fullDate: string }>();
-
-  for (const pt of t212Points) {
-    let key: string;
-    if (isIntraday) {
-      key = pt.timestamp ? String(Math.floor(pt.timestamp / (10 * 60 * 1000))) : pt.date;
-    } else if (timeframe === "W" || timeframe === "M" || timeframe === "6M") {
-      key = pt.timestamp ? new Date(pt.timestamp).toISOString().slice(0, 10) : pt.date;
-    } else {
-      key = pt.date;
+function mergeEstimatedCharts(t212Points: ChartPoint[], revPoints: ChartPoint[], timeframe: Timeframe): ChartPoint[] {
+  if (!t212Points.length) return revPoints;
+  if (!revPoints.length) return t212Points;
+  const bucket = (timestamp: number) => {
+    const date = new Date(timestamp);
+    if (timeframe === "D") return String(Math.floor(timestamp / (15 * 60_000)));
+    const day = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+    return timeframe === "Y" || timeframe === "ALL" ? day.slice(0, day.lastIndexOf("-")) : day;
+  };
+  const map = new Map<string, { timestamp: number; t212?: ChartPoint; rev?: ChartPoint; tradeEvents: ChartEvent[] }>();
+  for (const [source, points] of [["t212", t212Points], ["rev", revPoints]] as const) {
+    for (const point of points) {
+      if (point.timestamp == null) continue;
+      const key = bucket(point.timestamp);
+      const entry = map.get(key) ?? { timestamp: point.timestamp, tradeEvents: [] };
+      entry.timestamp = Math.min(entry.timestamp, point.timestamp);
+      entry.tradeEvents.push(...(point.tradeEvents ?? []));
+      entry[source] = point;
+      map.set(key, entry);
     }
-    const entry = map.get(key) || { order: pt.timestamp || 0, date: pt.date, fullDate: pt.fullDate };
-    entry.t212 = pt;
-    if (pt.timestamp && !entry.order) entry.order = pt.timestamp;
-    map.set(key, entry);
   }
-
-  for (const pt of revPoints) {
-    let key: string;
-    if (isIntraday) {
-      key = pt.timestamp ? String(Math.floor(pt.timestamp / (10 * 60 * 1000))) : pt.date;
-    } else if (timeframe === "W" || timeframe === "M" || timeframe === "6M") {
-      key = pt.timestamp ? new Date(pt.timestamp).toISOString().slice(0, 10) : pt.date;
-    } else {
-      key = pt.date;
-    }
-    const entry = map.get(key) || { order: pt.timestamp || 0, date: pt.date, fullDate: pt.fullDate };
-    entry.rev = pt;
-    if (pt.timestamp && !entry.order) entry.order = pt.timestamp;
-    map.set(key, entry);
-  }
-
-  const entries = Array.from(map.values()).sort((a, b) => a.order - b.order);
-
-  // Mantenemos el último valor y coste conocidos de cada broker para no convertirlos en cero
-  let lastT212Val = t212Points[0]?.totalValue ?? 0;
-  let lastT212Inv = t212Points[0]?.totalInvested ?? 0;
-  let lastRevVal = revPoints[0]?.totalValue ?? 0;
-  let lastRevInv = revPoints[0]?.totalInvested ?? 0;
-
-  return entries.map((entry, idx) => {
-    if (entry.t212) {
-      lastT212Val = entry.t212.totalValue;
-      lastT212Inv = entry.t212.totalInvested;
-    }
-    if (entry.rev) {
-      lastRevVal = entry.rev.totalValue;
-      lastRevInv = entry.rev.totalInvested;
-    }
-
-    const isLast = idx === entries.length - 1;
-    const totalInvested = isLast ? Number(finalTotalInvested.toFixed(2)) : Number((lastT212Inv + lastRevInv).toFixed(2));
-    const totalValue = isLast ? Number(finalTotalValue.toFixed(2)) : Number((lastT212Val + lastRevVal).toFixed(2));
-    const realProfit = isLast ? Number(finalRealProfit.toFixed(2)) : Number((totalValue - totalInvested).toFixed(2));
-    const realProfitPct = totalInvested > 0 ? Number(((realProfit / totalInvested) * 100).toFixed(2)) : 0;
-
-    let cleanFullDate = entry.rev?.fullDate || entry.t212?.fullDate || entry.fullDate;
-    if (totalInvested > 0) {
-      cleanFullDate = cleanFullDate.replace(/\s*\(Sin fondos[^)]*\)/gi, "").trim();
-    }
-
-    const tradeEvent = entry.rev?.tradeEvent || entry.t212?.tradeEvent;
-
+  let lastT212: ChartPoint | undefined;
+  let lastRev: ChartPoint | undefined;
+  return [...map.values()].sort((a, b) => a.timestamp - b.timestamp).map(entry => {
+    if (entry.t212) lastT212 = entry.t212;
+    if (entry.rev) lastRev = entry.rev;
+    const a = lastT212;
+    const b = lastRev;
+    const totalValue = Number(((a?.totalValue ?? 0) + (b?.totalValue ?? 0)).toFixed(2));
+    const totalInvested = Number(((a?.totalInvested ?? 0) + (b?.totalInvested ?? 0)).toFixed(2));
+    const realProfit = Number((totalValue - totalInvested).toFixed(2));
+    const label = entry.rev ?? entry.t212!;
     return {
-      timestamp: entry.order || undefined,
-      date: entry.rev?.date || entry.t212?.date || entry.date,
-      fullDate: cleanFullDate,
-      realProfit,
-      realProfitPct,
+      timestamp: entry.timestamp,
+      date: label.date,
+      fullDate: label.fullDate,
       totalValue,
       totalInvested,
-      tradeEvent,
-      tradeEvents: [...(entry.t212?.tradeEvents || []), ...(entry.rev?.tradeEvents || [])],
+      realProfit,
+      realProfitPct: totalInvested > 0 ? Number((realProfit / totalInvested * 100).toFixed(2)) : 0,
+      estimated: true,
+      tradeEvents: entry.tradeEvents.sort((a, b) => a.timestamp - b.timestamp),
     };
   });
 }
@@ -160,7 +113,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const isApiKeyConfigured = Boolean(process.env.T212_API_KEY);
     const timeframes: Timeframe[] = ["D", "W", "M", "6M", "Y", "ALL"];
 
     // 1. OBTENER DATOS DE TRADING 212 (solo si broker !== "revolut")
@@ -169,26 +121,27 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     let t212Invested = 0;
     let t212RealProfit = 0;
     let t212RealProfitPct = 0;
-    let t212ChartData: Record<Timeframe, ChartPoint[]> = {} as any;
+    let t212ChartData: Record<Timeframe, ChartPoint[]> = {} as Record<Timeframe, ChartPoint[]>;
     let transactions: T212Transaction[] = [];
-    let chartEventsNotice: string | undefined;
+    let isDemoData = false;
+    let orderEvents: ChartEvent[] = [];
+    let revolutTrades: DatedRevolutTrade[] = [];
+    let tradeActivityNotice: string | undefined;
+    const chartEventsNotice = "Curva histórica estimada a partir de cotizaciones y movimientos; no son valoraciones observadas. Las operaciones originales aparecen en la lista inferior.";
 
     if (broker !== "revolut") {
-      const [sumRes, posRes, txRes, orderEvents] = await Promise.all([
+      const [sumRes, posRes, txRes, orders] = await Promise.all([
         getAccountSummary(force),
         getPositions(force),
         getCashTransactions(50, force),
         getOrderEvents(force).catch(() => {
-          chartEventsNotice = "No se ha podido consultar el histórico de órdenes de Trading 212. Los marcadores de compras y ventas pueden faltar; los depósitos siguen disponibles.";
+          tradeActivityNotice = "No se pudo consultar el histórico de órdenes de Trading 212. La lista de operaciones puede estar incompleta; no se han inventado movimientos.";
           return [] as ChartEvent[];
         }),
       ]);
       transactions = txRes;
-      const events: ChartEvent[] = [...orderEvents, ...transactions.filter(t => t.type === "DEPOSIT").map(t => ({
-        id: `T212:cash:${t.id}`, type: "DEPOSIT" as const, broker: "T212" as const,
-        timestamp: Date.parse(t.dateTime),
-        label: `Depósito · ${t.amount.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · ${new Date(t.dateTime).toLocaleString("es-ES")}`,
-      }))];
+      orderEvents = orders;
+      isDemoData = !!(sumRes.demoData || posRes.some(p => p.demoData) || txRes.some(t => t.demoData));
 
       const totalDeposited = transactions
         .filter((t) => t.type === "DEPOSIT")
@@ -199,9 +152,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         .reduce((acc, t) => acc + Math.abs(t.amount), 0);
 
       t212Invested = totalDeposited - totalWithdrawn;
-      const t212PositionsCost = posRes.reduce((acc, p) => acc + p.averagePrice * p.quantity, 0);
-      if (t212Invested <= 0) {
-        t212Invested = t212PositionsCost;
+      if (t212Invested <= 0 && sumRes.total > 0) {
+        throw new Error("No hay movimientos suficientes para calcular aportaciones y beneficio de Trading 212. No se sustituye el historial por el coste de posiciones actuales.");
       }
 
       t212TotalValue = sumRes.total;
@@ -212,20 +164,18 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       t212RealProfit = t212ProfitCalc.realProfit;
       t212RealProfitPct = t212ProfitCalc.realProfitPct;
 
-      const t212ChartResults = await Promise.all(
-        timeframes.map(async (tf) => {
-          const points = await buildRealPortfolioHistory(
-            tf,
-            posRes,
-            transactions,
-            t212TotalValue,
-            t212Invested,
-            t212RealProfit
-          );
-          return [tf, attachChartEvents(points, events, tf)] as [Timeframe, ChartPoint[]];
-        })
-      );
-      t212ChartData = Object.fromEntries(t212ChartResults) as Record<Timeframe, ChartPoint[]>;
+      const events: ChartEvent[] = [
+        ...orderEvents,
+        ...transactions.filter(tx => tx.type === "DEPOSIT" && Number.isFinite(Date.parse(tx.dateTime))).map(tx => ({
+          id: `T212:cash:${tx.id}`, type: "DEPOSIT" as const, broker: "T212" as const,
+          timestamp: Date.parse(tx.dateTime),
+          label: `Depósito · ${tx.amount.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · ${new Date(tx.dateTime).toLocaleString("es-ES")}`,
+        })),
+      ];
+      t212ChartData = Object.fromEntries(await Promise.all(timeframes.map(async tf => {
+        const points = await buildRealPortfolioHistory(tf, posRes, transactions, t212TotalValue, t212Invested, t212RealProfit);
+        return [tf, attachChartEvents(points, events, tf)] as const;
+      }))) as Record<Timeframe, ChartPoint[]>;
 
       t212Positions = posRes.map((p) => {
         const val = p.currentValue !== undefined ? p.currentValue : ((p.currentPrice || 0) * (p.quantity || 0));
@@ -240,6 +190,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
           ppl: Number(ppl.toFixed(2)),
           returnPct: Number(returnPct.toFixed(2)),
           weightPct: Number(weightPct.toFixed(2)),
+          capitalWeightPct: capitalWeight({ ...p, totalCost: cost }, t212Invested) ?? undefined,
           broker: "T212" as const,
         };
       });
@@ -251,32 +202,37 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     let revolutInvested = 0;
     let revolutProfit = 0;
     let revolutProfitPct = 0;
-    let revolutChartData: Record<Timeframe, ChartPoint[]> = {} as any;
+    let revolutChartData: Record<Timeframe, ChartPoint[]> = {} as Record<Timeframe, ChartPoint[]>;
     const unpricedPositions: NonNullable<DashboardData["unpricedPositions"]> = [];
 
     if (broker !== "t212") {
-      const positions = await getRevolutPositions(unpricedPositions);
-      const revolutHistory = await getRevolutTrades();
-      const revolutEvents: ChartEvent[] = revolutHistory.trades.map((t, i) => ({
-        id: `REVOLUT:${t.ticker}:${t.timestamp}:${t.type}:${i}`, broker: "REVOLUT",
-        type: t.type, timestamp: t.timestamp,
-        label: `${t.type === "SELL" ? "Venta" : "Compra"} ${t.ticker} · ${t.totalEur.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · ${t.date}`,
-      }));
-      const pricedHistory = await getRevolutTrades(new Set(positions.map(p => p.ticker)));
+      const [positions, history] = await Promise.all([
+        getRevolutPositions(unpricedPositions),
+        getRevolutTrades(),
+      ]);
+      revolutTrades = history.trades;
       revolutPositions = positions;
       revolutTotalValue = revolutPositions.reduce((acc, p) => acc + (p.currentValue || 0), 0);
       revolutInvested = revolutPositions.reduce((acc, p) => acc + (p.totalCost || 0), 0);
+      revolutPositions = revolutPositions.map(p => ({
+        ...p, capitalWeightPct: capitalWeight(p, revolutInvested) ?? undefined,
+      }));
       revolutProfit = revolutTotalValue - revolutInvested;
       revolutProfitPct = revolutInvested > 0 ? (revolutProfit / revolutInvested) * 100 : 0;
 
-      const revolutChartResults = await Promise.all(
-        timeframes.map(async (tf) => {
-          const points = await getRevolutChartPoints(tf, revolutTotalValue, revolutInvested, revolutPositions,
-            pricedHistory.trades, pricedHistory.undatedBaselineEur);
-          return [tf, attachChartEvents(points, revolutEvents, tf)] as [Timeframe, ChartPoint[]];
-        })
-      );
-      revolutChartData = Object.fromEntries(revolutChartResults) as Record<Timeframe, ChartPoint[]>;
+      if (revolutPositions.length) {
+        const pricedHistory = await getRevolutTrades(new Set(revolutPositions.map(p => p.ticker)));
+        const events: ChartEvent[] = revolutTrades.map((trade, index) => ({
+          id: `REVOLUT:${trade.ticker}:${trade.timestamp}:${trade.type}:${index}`,
+          broker: "REVOLUT", type: trade.type, timestamp: trade.timestamp,
+          label: `${trade.type === "SELL" ? "Venta" : "Compra"} ${trade.ticker} · ${trade.totalEur.toLocaleString("es-ES", { style: "currency", currency: "EUR" })} · ${trade.date}`,
+        }));
+        revolutChartData = Object.fromEntries(await Promise.all(timeframes.map(async tf => {
+          const points = await getRevolutChartPoints(tf, revolutTotalValue, revolutInvested,
+            revolutPositions, pricedHistory.trades, pricedHistory.undatedBaselineEur);
+          return [tf, attachChartEvents(points.map(point => ({ ...point, estimated: true })), events, tf)] as const;
+        }))) as Record<Timeframe, ChartPoint[]>;
+      }
     }
 
     // 3. GENERAR RESPUESTA SEGÚN EL BROKER SELECCIONADO
@@ -285,8 +241,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     let finalTotalInvested: number;
     let finalRealProfit: number;
     let finalRealProfitPct: number;
-    let finalChartData: Record<Timeframe, ChartPoint[]>;
-    let finalDailyChange: { amount: number; pct: number };
+    let finalDailyChange: { amount: number | null; pct: number | null };
 
     if (broker === "t212") {
       finalPositions = t212Positions;
@@ -294,7 +249,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       finalTotalInvested = t212Invested;
       finalRealProfit = t212RealProfit;
       finalRealProfitPct = t212RealProfitPct;
-      finalChartData = t212ChartData;
       finalDailyChange = computeDailyChangeFromPositions(t212Positions, finalTotalValue);
     } else if (broker === "revolut") {
       finalPositions = revolutPositions;
@@ -302,7 +256,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       finalTotalInvested = revolutInvested;
       finalRealProfit = revolutProfit;
       finalRealProfitPct = revolutProfitPct;
-      finalChartData = revolutChartData;
       finalDailyChange = computeDailyChangeFromPositions(revolutPositions, finalTotalValue);
     } else {
       // "all" - TOTAL CONSOLIDADO (T212 + REVOLUT)
@@ -315,55 +268,57 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       const mergedPositions = [...t212Positions, ...revolutPositions].map((p) => ({
         ...p,
         weightPct: finalTotalValue > 0 ? Number((((p.currentValue || 0) / finalTotalValue) * 100).toFixed(2)) : 0,
+        capitalWeightPct: capitalWeight(p, finalTotalInvested) ?? undefined,
       }));
       mergedPositions.sort((a, b) => (b.currentValue || 0) - (a.currentValue || 0));
       finalPositions = mergedPositions;
 
-      // Combinar gráficos cronológicamente alineados por fecha
-      const combinedCharts: Record<string, ChartPoint[]> = {};
-      for (const tf of timeframes) {
-        combinedCharts[tf] = mergeChartDataByDate(
-          t212ChartData[tf] || [],
-          revolutChartData[tf] || [],
-          finalTotalValue,
-          finalTotalInvested,
-          finalRealProfit,
-          tf
-        );
-      }
-      finalChartData = combinedCharts as Record<Timeframe, ChartPoint[]>;
       finalDailyChange = computeDailyChangeFromPositions(finalPositions, finalTotalValue);
     }
 
+    // Only the present value is observed; past points are visual estimates.
+    const observedAt = new Date();
+    const currentPoint: ChartPoint = {
+      timestamp: observedAt.getTime(),
+      date: "Hoy",
+      fullDate: `Hoy, ${observedAt.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })}`,
+      totalValue: Number(finalTotalValue.toFixed(2)),
+      totalInvested: Number(finalTotalInvested.toFixed(2)),
+      realProfit: Number(finalRealProfit.toFixed(2)),
+      realProfitPct: Number(finalRealProfitPct.toFixed(2)),
+    };
+    const finalChartData = {} as Record<Timeframe, ChartPoint[]>;
+    for (const tf of timeframes) {
+      const t212 = t212ChartData[tf] ?? [];
+      const revolut = revolutChartData[tf] ?? [];
+      const estimated = broker === "t212" ? t212 : broker === "revolut" ? revolut
+        : (t212TotalValue > 0 && t212.length < 2) || (revolutTotalValue > 0 && revolut.length < 2)
+          ? [] : mergeEstimatedCharts(t212, revolut, tf);
+      const previous = estimated.filter(point => point.estimated && point.timestamp != null
+        && point.timestamp < observedAt.getTime() - 60_000 && point.totalInvested > 0);
+      finalChartData[tf] = [...previous, currentPoint];
+    }
+
+    // Reconstructed market curves and current positions are not a verified
+    // sequence of pre/post-flow portfolio valuations. Do not derive TWR,
+    // drawdown, monthly returns or a like-for-like benchmark from them.
     const allChartPoints = finalChartData["ALL"] || [];
-    const hasActiveFunds = finalTotalInvested > 0 || finalTotalValue > 0;
-
-    // Calcular TWR puro matemático
-    const preciseTwr = hasActiveFunds
-      ? calculatePreciseTWR(allChartPoints, finalTotalValue, finalTotalInvested)
-      : 0;
-
-    // Calcular MDD
-    const mdd = hasActiveFunds ? calculateMaxDrawdown(allChartPoints) : 0;
 
     // Calcular Diversificación estructural HHI
     const diversification = calculatePortfolioDiversification(finalPositions);
-
-    // Comparativa real con el índice S&P 500 (^GSPC)
-    const sp500Benchmark = hasActiveFunds ? await fetchSp500PeriodReturn() : null;
 
     const baseMetrics = computePortfolioMetrics(
       finalPositions,
       finalTotalValue,
       allChartPoints,
-      sp500Benchmark
+      null
     );
 
     const metrics: PortfolioMetrics = {
       ...baseMetrics,
-      twr: preciseTwr,
-      sp500Comparison: baseMetrics.sp500Comparison,
-      maxDrawdown: mdd,
+      twr: null,
+      sp500Comparison: null,
+      maxDrawdown: null,
       diversification,
     };
 
@@ -379,33 +334,25 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       })
     );
 
-    // Reconstruir heatmap mensual a partir de la evolución histórica real
-    const heatmapSnapshots = allChartPoints
-      .filter((p) => p.totalInvested > 0)
-      .map((p) => ({
-        date: p.timestamp ? new Date(p.timestamp) : new Date(),
-        totalValue: p.totalValue,
-        realProfit: p.realProfit,
-      }));
+    const heatmap: DashboardData["heatmap"] = [];
 
-    const heatmap = generateMonthlyHeatmap(
-      heatmapSnapshots.length > 0
-        ? heatmapSnapshots
-        : [{ date: new Date(), totalValue: finalTotalValue, realProfit: finalRealProfit }]
-    );
-
-    const liveFxRate = await getLiveEurUsdRate();
+    const liveFxRate = await getLiveEurUsdRate().catch(() => undefined);
 
     const payload: DashboardData = {
       unpricedPositions,
       chartEventsNotice,
-      ...(unpricedPositions.length ? { dataNotice: "Valoración parcial: los activos sin cotización no están incluidos en los importes ni en las métricas." } : {}),
+      dataNotice: [
+        "Histórico de cartera no verificado: TWR, drawdown, rendimiento mensual y comparativa con el índice no disponibles.",
+        ...(broker !== "t212" ? ["Revolut: el resultado mostrado solo incluye posiciones abiertas; no incorpora el beneficio o pérdida de ventas cerradas."] : []),
+        ...(finalDailyChange.amount != null && finalPositions.length ? ["La variación diaria es una estimación basada en cotizaciones; puede no recoger divisa ni flujos de efectivo."] : []),
+        ...(unpricedPositions.length ? ["Valoración parcial: los activos sin cotización no están incluidos en los importes ni en las métricas."] : []),
+      ].join(" "),
       accountSummary: {
         totalValue: Number(finalTotalValue.toFixed(2)),
         totalInvested: Number(finalTotalInvested.toFixed(2)),
         realProfit: Number(finalRealProfit.toFixed(2)),
         realProfitPct: Number(finalRealProfitPct.toFixed(2)),
-        unrealizedProfit: Number(finalRealProfit.toFixed(2)),
+        unrealizedProfit: Number(finalPositions.reduce((sum, pos) => sum + (pos.ppl || 0), 0).toFixed(2)),
         dailyChange: finalDailyChange,
       },
       metrics,
@@ -413,7 +360,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       chartData: finalChartData,
       heatmap,
       transactions: transactions.slice(0, 20),
-      isDemoData: broker !== "revolut" && !isApiKeyConfigured,
+      tradeActivity: buildTradeActivity(orderEvents, revolutTrades),
+      tradeActivityNotice,
+      isDemoData: broker !== "revolut" && isDemoData,
       lastUpdated: new Date().toISOString(),
       broker,
       eurUsdRate: liveFxRate,

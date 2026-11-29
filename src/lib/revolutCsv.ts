@@ -20,8 +20,20 @@ export function parseCsv(text: string): string[][] {
 
 function amount(text: string): number {
   let clean = text.replace(/[A-Za-z\s€$£]/g, "");
-  if (clean.includes(",") && clean.includes(".")) clean = clean.replace(/,/g, "");
-  else clean = clean.replace(",", ".");
+  // The rightmost separator is decimal in locale-formatted amounts.
+  const dot = clean.lastIndexOf(".");
+  const comma = clean.lastIndexOf(",");
+  if (dot >= 0 && comma >= 0) {
+    const decimal = dot > comma ? "." : ",";
+    const grouping = decimal === "." ? "," : ".";
+    const parts = clean.split(decimal);
+    if (parts.length !== 2 || !new RegExp(`^[+-]?\\d{1,3}(?:\\${grouping}\\d{3})+$`).test(parts[0])
+        || !/^\d{1,2}$/.test(parts[1])) return NaN;
+    clean = parts[0].replaceAll(grouping, "") + "." + parts[1];
+  } else if (comma >= 0) {
+    if ((clean.match(/,/g) || []).length > 1) return NaN;
+    clean = clean.replace(",", ".");
+  }
   if (!/^[+-]?\d*\.?\d+$/.test(clean)) return NaN;
   return Number(clean);
 }

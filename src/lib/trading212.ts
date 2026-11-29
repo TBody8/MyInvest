@@ -10,7 +10,8 @@ import { normalizeOrderFills } from "./t212Orders";
 const BASE_URL = process.env.T212_BASE_URL || "https://live.trading212.com/api/v0";
 const API_KEY = process.env.T212_API_KEY || "";
 const API_SECRET = process.env.T212_API_SECRET || "";
-const DEMO_FALLBACK = process.env.ENABLE_DEMO_FALLBACK === "true";
+// Demonstration values must never stand in for a live account in production.
+const DEMO_FALLBACK = process.env.NODE_ENV !== "production" && process.env.ENABLE_DEMO_FALLBACK === "true";
 
 interface FetchOptions {
   timeoutMs?: number;
@@ -37,9 +38,9 @@ function coalesce<T>(key: string, load: () => Promise<T>): Promise<T> {
   return promise;
 }
 
-export function getAccountSummary(force = false) { return coalesce("summary", () => loadAccountSummary(force)); }
-export function getPositions(force = false) { return coalesce("positions", () => loadPositions(force)); }
-export function getCashTransactions(limit = 50, force = false) { return coalesce("transactions", () => loadCashTransactions(limit, force)); }
+export function getAccountSummary(force = false) { return coalesce(`summary:${force}`, () => loadAccountSummary(force)); }
+export function getPositions(force = false) { return coalesce(`positions:${force}`, () => loadPositions(force)); }
+export function getCashTransactions(limit = 50, force = false) { return coalesce(`transactions:${force}`, () => loadCashTransactions(limit, force)); }
 
 export function getOrderEvents(force = false): Promise<ChartEvent[]> {
   return coalesce("orders", async () => {
@@ -185,9 +186,6 @@ async function loadAccountSummary(force = false): Promise<T212AccountSummary> {
     cachedSummary = { data: summary, timestamp: now };
     return summary;
   } catch (err: unknown) {
-    if (cachedSummary) {
-      return cachedSummary.data;
-    }
     if (DEMO_FALLBACK) {
       console.warn("[Trading212] Error consultando resumen, usando respaldo demo:", err);
       return getMockAccountSummary();
@@ -273,9 +271,6 @@ async function loadPositions(force = false): Promise<T212Position[]> {
     cachedPositions = { data: positions, timestamp: now };
     return positions;
   } catch (err: unknown) {
-    if (cachedPositions) {
-      return cachedPositions.data;
-    }
     if (DEMO_FALLBACK) {
       console.warn("[Trading212] Error consultando posiciones, usando respaldo demo:", err);
       return getMockPositions();
@@ -324,9 +319,6 @@ async function loadCashTransactions(limit: number = 50, force = false): Promise<
     cachedTransactions = { data: transactions, timestamp: now };
     return transactions;
   } catch (err: unknown) {
-    if (cachedTransactions) {
-      return cachedTransactions.data;
-    }
     if (DEMO_FALLBACK) {
       console.warn("[Trading212] Error consultando movimientos, usando respaldo demo:", err);
       return getMockTransactions();
@@ -357,6 +349,7 @@ export async function checkApiHealth(): Promise<{ isConnected: boolean; message:
 
 export function getMockAccountSummary(): T212AccountSummary {
   return {
+    demoData: true,
     cash: { free: 450.75, total: 450.75, interest: 14.20 },
     investments: { total: 12480.50, ppl: 2285.50, result: 2285.50 },
     total: 12931.25,
@@ -366,6 +359,7 @@ export function getMockAccountSummary(): T212AccountSummary {
 export function getMockPositions(): T212Position[] {
   return [
     {
+      demoData: true,
       ticker: "VWCE_DE_EQ",
       name: "Vanguard FTSE All-World UCITS ETF",
       quantity: 45,
@@ -378,6 +372,7 @@ export function getMockPositions(): T212Position[] {
       weightPct: 43.43,
     },
     {
+      demoData: true,
       ticker: "AAPL_US_EQ",
       name: "Apple Inc.",
       quantity: 12,
@@ -396,6 +391,7 @@ export function getMockTransactions(): T212Transaction[] {
   const now = new Date();
   return [
     {
+      demoData: true,
       id: "tx_01",
       dateTime: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2).toISOString(),
       type: "INTEREST",
@@ -403,6 +399,7 @@ export function getMockTransactions(): T212Transaction[] {
       currency: "EUR",
     },
     {
+      demoData: true,
       id: "tx_02",
       dateTime: new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString(),
       type: "DEPOSIT",

@@ -125,8 +125,8 @@ export default function VixCompareChart() {
   });
 
   const points: VixPoint[] = data?.points || [];
-  const currentVix = data?.currentVixPrice || 20.0;
-  const vixRegime = data?.vixRegime || "NORMAL";
+  const currentVix: number | null = typeof data?.currentVixPrice === "number" ? data.currentVixPrice : null;
+  const vixRegime = data?.vixRegime || null;
 
   // Cálculo matemático de ticks para distribuir los meses de forma uniforme (soluciona hueco entre agosto y noviembre)
   const xTicks = useMemo(() => {
@@ -309,7 +309,7 @@ export default function VixCompareChart() {
             {/* Badge del VIX */}
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-amber-500/10 border border-amber-500/25 text-amber-300">
               {vixRegime === "PANIC" ? <Flame className="w-3 h-3 text-rose-400" /> : vixRegime === "ELEVATED" ? <AlertTriangle className="w-3 h-3 text-amber-400" /> : <ShieldCheck className="w-3 h-3 text-emerald-400" />}
-              <span>VIX: {currentVix.toFixed(2)}</span>
+              <span>VIX: {currentVix?.toFixed(2) ?? "N/D"}</span>
             </span>
 
             {/* Selector Temporal */}
@@ -372,7 +372,7 @@ export default function VixCompareChart() {
                   {activeIndexInfo.label} vs CBOE VIX
                 </span>
                 <span className="px-2 py-0.5 rounded text-xs bg-amber-500/10 border border-amber-500/25 text-amber-300 font-bold">
-                  VIX: {currentVix.toFixed(2)}
+                  VIX: {currentVix?.toFixed(2) ?? "N/D"}
                 </span>
               </div>
 

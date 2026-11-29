@@ -5,6 +5,7 @@ import { Search, ArrowUpDown, Edit2, Scale } from "lucide-react";
 import { T212Position, BrokerFilter } from "@/types/trading212";
 import { formatEur, formatPct, formatUsd, cleanTicker, isETF } from "@/lib/utils";
 import styles from "./PositionsTable.module.css";
+import { positionCapital } from "@/lib/capitalWeight";
 
 interface PositionsTableProps {
   positions?: T212Position[];
@@ -15,7 +16,7 @@ interface PositionsTableProps {
   onOpenRebalance?: () => void;
 }
 
-type SortField = "default" | "ticker" | "totalCost" | "currentValue" | "ppl" | "weightPct";
+type SortField = "default" | "ticker" | "totalCost" | "currentValue" | "ppl" | "capitalWeightPct";
 type SortOrder = "asc" | "desc";
 
 export default function PositionsTable({
@@ -165,11 +166,11 @@ export default function PositionsTable({
                 </div>
               </th>
               <th
-                aria-sort={sortField === "weightPct" ? sortOrder === "asc" ? "ascending" : "descending" : "none"}
+                 aria-sort={sortField === "capitalWeightPct" ? sortOrder === "asc" ? "ascending" : "descending" : "none"}
                 className="py-2 pl-2 text-right cursor-pointer hover:text-zinc-300"
               >
                 <div className="flex items-center justify-end gap-1">
-                  <button type="button" onClick={() => handleSort("weightPct")}>Peso</button>
+                   <button type="button" onClick={() => handleSort("capitalWeightPct")} title="Coste de la posición / capital total aportado">Peso aportado</button>
                   <ArrowUpDown className="w-2.5 h-2.5 text-zinc-600" />
                 </div>
               </th>
@@ -182,11 +183,9 @@ export default function PositionsTable({
             {sorted.map((pos) => {
               const isPos = (pos.ppl || 0) >= 0;
               const clean = cleanTicker(pos.ticker || "");
-              const weightVal = pos.weightPct || 0;
+              const weightVal = pos.capitalWeightPct;
               const isRevolut = pos.broker === "REVOLUT";
-              const totalCost = pos.totalCost !== undefined && pos.totalCost > 0
-                ? pos.totalCost
-                : pos.quantity * pos.averagePrice;
+              const totalCost = positionCapital(pos);
               const dailyChange = pos.dailyChangePct ?? 0;
               const isDailyPos = dailyChange >= 0;
               const nativePrice = pos.nativeCurrentPrice;
@@ -286,10 +285,10 @@ export default function PositionsTable({
                   </td>
                   {/* PESO EN CARTERA */}
                   <td className="py-2.5 pl-2 text-right tabular-nums">
-                    <div className="text-zinc-300 font-medium">{weightVal.toFixed(1)}%</div>
+                     <div className="text-zinc-300 font-medium">{weightVal == null ? "N/D" : `${weightVal.toFixed(1)}%`}</div>
                     <div className="w-12 h-1 bg-white/[0.06] rounded-full overflow-hidden mt-1 ml-auto">
                       <div
-                        style={{ width: `${Math.min(100, Math.max(4, weightVal))}%` }}
+                         style={{ width: `${Math.min(100, Math.max(0, weightVal ?? 0))}%` }}
                         className="h-full bg-emerald-400/70 rounded-full"
                       />
                     </div>

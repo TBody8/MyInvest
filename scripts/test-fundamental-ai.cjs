@@ -240,3 +240,53 @@ test("local provider budget limits simultaneous and hourly usage", () => {
   for (let i = 0; i < 57; i++) reserveAnalystCall()();
   assert.throws(() => reserveAnalystCall(), /AI_LOCAL_LIMIT/);
 });
+test("snapshot exposes marketCap, FCF yield and target range when present", () => {
+  const data = makeData();
+  data.profile.marketCap = 1000;
+  data.profile.enterpriseValue = 950;
+  data.valuation.targetLowPrice = 80;
+  data.valuation.targetHighPrice = 140;
+  data.valuation.pegRatio = 1.5;
+  const snap = logic.buildAnalysisSnapshot(data);
+  assert.equal(snap.facts.find(f => f.id === "valuation.marketCap").value, 1000);
+  assert.equal(snap.facts.find(f => f.id === "valuation.enterpriseValue").value, 950);
+  assert.equal(snap.facts.find(f => f.id === "valuation.targetLow").value, 80);
+  assert.equal(snap.facts.find(f => f.id === "valuation.targetHigh").value, 140);
+  assert.equal(snap.facts.find(f => f.id === "valuation.pegRatio").value, 1.5);
+  assert.equal(snap.facts.find(f => f.id === "valuation.fcfYield").value, -0.5);
+});
+test("quiz and grade_quiz validate structure, references and submissions", () => {
+  const snap = logic.buildAnalysisSnapshot(makeData());
+  const quizAnswer = {
+    summary: { text: "Vamos a comprobar si has captado la calidad del crecimiento y la caja.", kind: "interpretation", evidenceIds: ["scope.coverage"] },
+    sections: [
+      {
+        key: "preguntas",
+        items: [
+          { text: "¿El crecimiento de ingresos se tradujo en expansión de margen operativo?", kind: "hypothesis", evidenceIds: ["yoy.revenue", "yoy.operatingMargin"] },
+          { text: "¿Qué explica el cambio en el flujo libre de caja respecto al ejercicio anterior?", kind: "hypothesis", evidenceIds: ["change.operatingCashFlow", "change.capex", "change.freeCashFlow"] },
+          { text: "¿El múltiplo actual cuenta con histórico suficiente para compararse?", kind: "hypothesis", evidenceIds: ["valuation.trailingPE", "valuation.historyCoverage"] },
+        ],
+      },
+      { key: "limites", items: [{ text: "Solo se evalúan los datos incluidos en esta instantánea.", kind: "limitation", evidenceIds: ["scope.methods"] }] },
+    ],
+  };
+  const validQuiz = logic.validateAnalysisAnswer(quizAnswer, snap.facts, "quiz");
+  assert.equal(validQuiz.sections.find(s => s.key === "preguntas").items.length, 3);
+  assert.throws(() => logic.validateAnalysisAnswer({ ...quizAnswer, sections: [{ key: "preguntas", items: [] }, quizAnswer.sections[1]] }, snap.facts, "quiz"), /al menos una pregunta/);
+
+  const parsedSub = logic.parseQuizSubmission({ questions: ["P1", "P2", "P3"], answers: ["R1", "", "R3"] });
+  assert.deepEqual(parsedSub.answers, ["R1", "", "R3"]);
+  assert.throws(() => logic.parseQuizSubmission({ questions: ["P1"], answers: ["R1", "R2"] }), /no válidas/);
+
+  const gradeAnswer = {
+    summary: { text: "Has entendido bien la tendencia de ventas, aunque conviene matizar la caja libre.", kind: "interpretation", evidenceIds: ["yoy.revenue", "yoy.freeCashFlow"] },
+    sections: [
+      { key: "aciertos", items: [{ text: "Identificaste correctamente la evolución positiva de los ingresos.", kind: "interpretation", evidenceIds: ["yoy.revenue"] }] },
+      { key: "correcciones", items: [{ text: "En la segunda pregunta faltó considerar el aumento de CapEx junto al flujo operativo.", kind: "interpretation", evidenceIds: ["change.operatingCashFlow", "change.capex"] }] },
+      { key: "limites", items: [{ text: "La corrección se limita al alcance publicado.", kind: "limitation", evidenceIds: ["scope.methods"] }] },
+    ],
+  };
+  const validGrade = logic.validateAnalysisAnswer(gradeAnswer, snap.facts, "grade_quiz");
+  assert.equal(validGrade.sections.find(s => s.key === "correcciones").items.length, 1);
+});

@@ -58,6 +58,7 @@ function CustomTooltip({ active, payload, view, metricColor, isInteracting }: Cu
       <p className="text-zinc-400 text-[10px] mb-1.5 pb-1 border-b border-white/[0.06]">
         {point.fullDate}
       </p>
+      {point.estimated && <p className="text-[10px] text-zinc-500 mb-1.5">Estimación · no es una valoración observada</p>}
 
       {isInactive ? (
         <div className="py-1 text-zinc-400 text-[11px] italic">
@@ -68,7 +69,7 @@ function CustomTooltip({ active, payload, view, metricColor, isInteracting }: Cu
           {view === "profit" && (
             <>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-zinc-400">Beneficio:</span>
+                <span className="text-zinc-400">{point.estimated ? "Resultado estimado:" : "Beneficio:"}</span>
                 <span
                   className="font-bold tabular-nums"
                   style={{ color: point.realProfit < 0 ? "#f43f5e" : metricColor }}
@@ -79,7 +80,7 @@ function CustomTooltip({ active, payload, view, metricColor, isInteracting }: Cu
 
               {/* Valor en acción dinámico: varía con cada posición en el gráfico */}
               <div className="flex items-center justify-between gap-3">
-                <span className="text-zinc-400">Valor en acción:</span>
+                <span className="text-zinc-400">{point.estimated ? "Valor estimado:" : "Valor en acción:"}</span>
                 <span className="font-bold text-zinc-100 tabular-nums">
                   {formatEur(point.totalValue)}
                 </span>
@@ -90,13 +91,13 @@ function CustomTooltip({ active, payload, view, metricColor, isInteracting }: Cu
           {view === "value" && (
             <>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-zinc-400">Valor Cartera:</span>
+                <span className="text-zinc-400">{point.estimated ? "Valor estimado:" : "Valor Cartera:"}</span>
                 <span className="font-bold text-amber-300 tabular-nums">
                   {formatEur(point.totalValue)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-3 text-[11px]">
-                <span className="text-zinc-400">Beneficio:</span>
+                <span className="text-zinc-400">{point.estimated ? "Resultado estimado:" : "Beneficio:"}</span>
                 <span
                   className="font-medium tabular-nums"
                   style={{ color: point.realProfit < 0 ? "#f43f5e" : metricColor }}
@@ -110,7 +111,7 @@ function CustomTooltip({ active, payload, view, metricColor, isInteracting }: Cu
           {view === "returnPct" && (
             <>
               <div className="flex items-center justify-between gap-3">
-                <span className="text-zinc-400">Rentabilidad:</span>
+                <span className="text-zinc-400">{point.estimated ? "Rentabilidad estimada:" : "Rentabilidad:"}</span>
                 <span
                   className={`font-bold tabular-nums ${
                     point.realProfitPct < 0 ? "text-rose-400" : "text-emerald-400"
@@ -130,7 +131,7 @@ function CustomTooltip({ active, payload, view, metricColor, isInteracting }: Cu
 
           {/* Coste de compra / invertido inicial */}
           <div className="flex items-center justify-between gap-3 text-[10px] pt-1 text-zinc-500 border-t border-white/[0.04]">
-            <span>Coste invertido:</span>
+            <span>{point.estimated ? "Aportación estimada:" : "Coste invertido:"}</span>
             <span className="text-zinc-300 tabular-nums">{formatEur(point.totalInvested)}</span>
           </div>
         </div>
@@ -255,6 +256,7 @@ export default function ProfitChart({
 
     return {
       ...point,
+      chartIndex: idx,
       inactiveVal,
       activeVal,
     };
@@ -440,7 +442,21 @@ export default function ProfitChart({
         onTouchEnd={() => setIsInteracting(false)}
         onTouchCancel={() => setIsInteracting(false)}
       >
-        {processedPoints.length > 0 ? (
+        {processedPoints.length === 1 ? (
+          <div className="h-full flex flex-col items-center justify-center gap-2 text-center px-4">
+            <span className="text-[11px] text-zinc-400 font-mono">
+              Solo hay una valoración actual; no se puede trazar una evolución histórica fiable.
+            </span>
+            <span className="text-xl font-semibold font-mono text-zinc-100 tabular-nums">
+              {currentView === "value"
+                ? formatEur(processedPoints[0].totalValue)
+                : currentView === "returnPct"
+                  ? formatPct(processedPoints[0].realProfitPct, true)
+                  : formatEur(processedPoints[0].realProfit, true)}
+            </span>
+            <span className="text-[10px] text-zinc-500">{processedPoints[0].fullDate}</span>
+          </div>
+        ) : processedPoints.length > 1 ? (
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
               data={processedPoints}
@@ -535,7 +551,11 @@ export default function ProfitChart({
               </defs>
 
               <XAxis
-                dataKey="date"
+                dataKey="chartIndex"
+                type="number"
+                domain={[0, processedPoints.length - 1]}
+                ticks={processedPoints.map((_, index) => index)}
+                tickFormatter={(index) => processedPoints[index]?.date ?? ""}
                 stroke="#a1a1aa"
                 fontSize={10}
                 tickLine={false}
@@ -639,7 +659,7 @@ export default function ProfitChart({
                 return (
                   <ReferenceDot
                     key={`ref-dot-${pt.date}-${idx}`}
-                    x={pt.date}
+                    x={idx}
                     y={yCoord}
                     r={5.5}
                     shape={(props: { cx?: number; cy?: number }) => <ChartEventMarker {...props} events={events} />}

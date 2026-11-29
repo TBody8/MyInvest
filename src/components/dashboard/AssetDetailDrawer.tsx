@@ -343,7 +343,7 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
               <Target className="w-3 h-3 text-amber-400" />
               <span>Consenso de Wall Street</span>
             </span>
-            {stats?.recommendation && (
+            {stats?.recommendation && stats.recommendation !== "N/D" && (
               <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
                 {stats.recommendation}
               </span>

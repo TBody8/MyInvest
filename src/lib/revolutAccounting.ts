@@ -49,7 +49,7 @@ export interface PositionLedger {
   baseline: { quantity: number; costEur: number };
   purchases: RecordedPurchase[];
   instrument?: { isin?: string; name?: string; exchange?: string; currency?: string };
-  importedTrades?: Array<{ date: string; executedAt: string; ticker: string; type: "BUY" | "SELL"; totalEur: number }>;
+  importedTrades?: Array<{ date: string; executedAt?: string; ticker: string; type: "BUY" | "SELL"; totalEur: number }>;
   legacyNotes?: string | null;
   corrections?: Array<{ date: string; quantity: number; averagePrice: number }>;
 }
@@ -64,9 +64,10 @@ export interface DatedRevolutTrade {
 
 export function datedTradesFromLedger(ticker: string, ledger: PositionLedger): DatedRevolutTrade[] {
   const trades: DatedRevolutTrade[] = [];
-  const add = (date: string, totalEur: number, type: "BUY" | "SELL") => {
+  const add = (date: string, totalEur: number, type: "BUY" | "SELL", executedAt?: string) => {
     const [year, month, day] = date.split("-").map(Number);
-    const timestamp = new Date(year, month - 1, day).getTime();
+    const recordedTime = executedAt && executedAt.startsWith(date) ? Date.parse(executedAt) : NaN;
+    const timestamp = Number.isFinite(recordedTime) ? recordedTime : new Date(year, month - 1, day).getTime();
     if (Number.isFinite(timestamp) && Number.isFinite(totalEur) && totalEur > 0
       && `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` === date) {
       trades.push({ timestamp, date, ticker, totalEur, type });
@@ -74,7 +75,7 @@ export function datedTradesFromLedger(ticker: string, ledger: PositionLedger): D
   };
   for (const purchase of ledger.purchases) add(purchase.date, purchase.costEur, "BUY");
   for (const imported of ledger.importedTrades || []) {
-    if (imported.type === "BUY" || imported.type === "SELL") add(imported.date, imported.totalEur, imported.type);
+    if (imported.type === "BUY" || imported.type === "SELL") add(imported.date, imported.totalEur, imported.type, imported.executedAt);
   }
   return trades;
 }

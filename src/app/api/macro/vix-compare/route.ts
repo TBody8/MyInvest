@@ -89,11 +89,9 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       vixPrice: number;
     }> = [];
 
-    let lastKnownVix = 18.0;
-
     for (let i = 0; i < indexTimestamps.length; i++) {
       const idxClose = indexCloses[i];
-      if (idxClose === null || idxClose === undefined) continue;
+      if (idxClose === null || idxClose === undefined || !Number.isFinite(idxClose)) continue;
 
       const d = new Date(indexTimestamps[i] * 1000);
       const day = d.getDay();
@@ -104,9 +102,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}-${d.getHours()}`
         : `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
-      if (vixMap.has(key)) {
-        lastKnownVix = vixMap.get(key)!;
-      }
+      const observedVix = vixMap.get(key);
+      if (observedVix === undefined || !Number.isFinite(observedVix)) continue;
 
       const dateLabel = interval === "1h"
         ? `${String(d.getHours()).padStart(2, "0")}h`
@@ -125,12 +122,15 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
         date: dateLabel,
         fullDate,
         indexPrice: Number(idxClose.toFixed(2)),
-        vixPrice: lastKnownVix,
+        vixPrice: observedVix,
       });
     }
 
-    const currentIndexPrice = points.length > 0 ? points[points.length - 1].indexPrice : 0;
-    const currentVixPrice = points.length > 0 ? points[points.length - 1].vixPrice : 20.0;
+    if (!points.length) {
+      return NextResponse.json({ error: "No hay observaciones sincronizadas de índice y VIX." }, { status: 503 });
+    }
+    const currentIndexPrice = points[points.length - 1].indexPrice;
+    const currentVixPrice = points[points.length - 1].vixPrice;
 
     let vixRegime: "PANIC" | "ELEVATED" | "NORMAL" | "COMPLACENCY" = "NORMAL";
     if (currentVixPrice >= 30) vixRegime = "PANIC";
