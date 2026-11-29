@@ -38,7 +38,7 @@ export async function getRealMarketCandles(rawTicker: string, timeframe: Timefra
     if (cached && now - cached.timestamp < CACHE_TTL_MS) return cached.data;
     const periods: Record<Timeframe, [string, string]> = {
       D: ["15m", "1d"], W: ["1h", "1mo"], M: ["1d", "3mo"],
-      "6M": ["1d", "6mo"], Y: ["1wk", "1y"], ALL: ["1mo", "5y"],
+      "6M": ["1d", "6mo"], Y: ["1d", "1y"], ALL: ["1d", "5y"],
     };
     const [interval, range] = periods[timeframe];
     const res = await fetch(
@@ -81,13 +81,23 @@ export async function buildRealPortfolioHistory(
     : timeframe === "W" ? now.getTime() - 7 * 86400_000
     : timeframe === "M" ? now.getTime() - 31 * 86400_000
     : timeframe === "6M" ? new Date(now.getFullYear(), now.getMonth() - 6, now.getDate()).getTime()
-    : timeframe === "Y" ? new Date(now.getFullYear(), 0, 1).getTime()
+    : timeframe === "Y" ? now.getTime() - 365 * 86400_000
     : 0;
+  const flows = transactions.map(tx => ({
+    timestamp: Date.parse(tx.dateTime),
+    amount: tx.type === "DEPOSIT" ? tx.amount
+      : tx.type === "WITHDRAW" || tx.type === "WITHDRAWAL" ? -Math.abs(tx.amount) : 0,
+  })).filter(tx => Number.isFinite(tx.timestamp) && Number.isFinite(tx.amount) && tx.amount !== 0);
+  const earliestFlowTs = flows.length > 0 ? Math.min(...flows.map(f => f.timestamp)) : now.getTime();
+  const useWeeklyAll = timeframe === "ALL" && (now.getTime() - earliestFlowTs) > 540 * 86400_000;
   const bucket = (timestamp: number) => {
     const date = new Date(timestamp);
-    return timeframe === "D" ? timestamp : timeframe === "Y" || timeframe === "ALL"
-      ? `${date.getFullYear()}-${date.getMonth()}`
-      : `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+    if (timeframe === "D") return timestamp;
+    if (useWeeklyAll) {
+      const weekIdx = Math.floor(timestamp / (7 * 86400_000));
+      return `W-${weekIdx}`;
+    }
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
   };
   const sampled = new Map<string | number, CandleItem>();
   for (const candle of candles) {
@@ -99,11 +109,6 @@ export async function buildRealPortfolioHistory(
   const lastPrice = selected[selected.length - 1]?.close;
   if (!lastPrice || selected.length < 2) return [];
   const weight = Math.min(1, Math.max(0, (primary.currentValue ?? 0) / currentTotalValue));
-  const flows = transactions.map(tx => ({
-    timestamp: Date.parse(tx.dateTime),
-    amount: tx.type === "DEPOSIT" ? tx.amount
-      : tx.type === "WITHDRAW" || tx.type === "WITHDRAWAL" ? -Math.abs(tx.amount) : 0,
-  })).filter(tx => Number.isFinite(tx.timestamp) && Number.isFinite(tx.amount) && tx.amount !== 0);
   const points: ChartPoint[] = [];
   for (const candle of selected) {
     const invested = flows.reduce((sum, tx) => sum + (tx.timestamp <= candle.timestamp ? tx.amount : 0), 0);
@@ -118,8 +123,7 @@ export async function buildRealPortfolioHistory(
     points.push({
       timestamp: candle.timestamp,
       date: timeframe === "D" ? format(date, "HH:mm")
-        : timeframe === "Y" ? format(date, "MMM", { locale: es })
-        : timeframe === "ALL" ? format(date, "MMM yy", { locale: es })
+        : timeframe === "ALL" && useWeeklyAll ? format(date, "MMM yy", { locale: es })
         : format(date, "d MMM", { locale: es }),
       fullDate: format(date, "d MMM yyyy, HH:mm", { locale: es }),
       totalValue,

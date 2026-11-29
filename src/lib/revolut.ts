@@ -285,9 +285,14 @@ export async function getRevolutChartPoints(
     return points;
   }
 
-  // 1S & 1M: Días de mercado hábiles sin fines de semana
-  if (timeframe === "W" || timeframe === "M" || timeframe === "6M") {
-    const daysCount = dailyWindowDays(timeframe, now);
+  // 1S, 1M, 6M, 1A (y TODO mientras el histórico sea <= 18 meses): días hábiles con detalle diario
+  const spanDays = firstTradeTime > 0
+    ? Math.ceil((now.getTime() - firstTradeTime) / 86400_000)
+    : 365;
+  const useDailyForAll = timeframe === "ALL" && spanDays <= 540;
+
+  if (timeframe === "W" || timeframe === "M" || timeframe === "6M" || timeframe === "Y" || useDailyForAll) {
+    const daysCount = useDailyForAll ? Math.max(30, spanDays + 7) : dailyWindowDays(timeframe, now);
     const tradingDays = getRollingTradingDays(daysCount)
       .filter(d => timeframe !== "6M" || d >= sixMonthsAgo(now));
     // Only a dated market close can support an estimated historical valuation.

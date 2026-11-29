@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import dynamic from "next/dynamic";
+import { Maximize2 } from "lucide-react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -18,6 +20,11 @@ import ChartViewSelector from "./ChartViewSelector";
 import { EVENT_COLORS } from "@/lib/chartEvents";
 import ChartEventMarker from "./ChartEventMarker";
 import MotionPanel from "@/components/ui/MotionPanel";
+
+const PortfolioExpandedChartModal = dynamic(
+  () => import("./PortfolioExpandedChartModal"),
+  { ssr: false }
+);
 
 interface ProfitChartProps {
   data?: Record<Timeframe, ChartPoint[]>;
@@ -153,6 +160,7 @@ export default function ProfitChart({
   const [currentView, setCurrentView] = useState<ChartView>("profit");
   const [isInteracting, setIsInteracting] = useState(false);
   const [isTouchActive, setIsTouchActive] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
 
   // Escuchar soltado de toque o ratón global para que al levantar el dedo en móvil el tooltip se quite de inmediato
   useEffect(() => {
@@ -417,41 +425,53 @@ export default function ProfitChart({
           onViewChange={setCurrentView}
         />
 
-        {/* Indicador de Mercado minimalista con micro-menú flotante de horarios */}
-        <div ref={hoursRef} className="relative inline-flex items-center">
-          {showHoursTooltip && (
-            <MotionPanel
-              variant="dropdown"
-              className="absolute bottom-full right-0 mb-1.5 z-50 bg-[#0e131f]/95 border border-white/[0.12] rounded-md px-2.5 py-1.5 shadow-2xl backdrop-blur-md text-[9px] font-mono whitespace-nowrap"
+        {/* Indicador de Mercado + botoncito discreto de expandir (fuera del área táctil del gráfico) */}
+        <div className="flex items-center gap-1.5">
+          <div ref={hoursRef} className="relative inline-flex items-center">
+            {showHoursTooltip && (
+              <MotionPanel
+                variant="dropdown"
+                className="absolute bottom-full right-0 mb-1.5 z-50 bg-[#0e131f]/95 border border-white/[0.12] rounded-md px-2.5 py-1.5 shadow-2xl backdrop-blur-md text-[9px] font-mono whitespace-nowrap"
+              >
+                <div className="flex items-center justify-between gap-3 text-zinc-300">
+                  <span className="text-zinc-500">Pre-Market</span>
+                  <span className="font-medium text-zinc-200">10:00 - 15:30</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-zinc-300">
+                  <span className="text-zinc-500">Apertura</span>
+                  <span className="font-medium text-zinc-200">15:30 - 22:00</span>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-zinc-300 border-t border-white/[0.04] pt-0.5 mt-0.5">
+                  <span className="text-zinc-500">After-Market</span>
+                  <span className="font-medium text-zinc-200">22:00 - 02:00</span>
+                </div>
+              </MotionPanel>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowHoursTooltip((prev) => !prev)}
+              aria-expanded={showHoursTooltip}
+              aria-label="Ver horarios de mercado"
+              className="cursor-pointer select-none inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono bg-white/[0.03] border border-white/[0.06] text-zinc-300 hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
             >
-              <div className="flex items-center justify-between gap-3 text-zinc-300">
-                <span className="text-zinc-500">Pre-Market</span>
-                <span className="font-medium text-zinc-200">10:00 - 15:30</span>
-              </div>
-              <div className="flex items-center justify-between gap-3 text-zinc-300">
-                <span className="text-zinc-500">Apertura</span>
-                <span className="font-medium text-zinc-200">15:30 - 22:00</span>
-              </div>
-              <div className="flex items-center justify-between gap-3 text-zinc-300 border-t border-white/[0.04] pt-0.5 mt-0.5">
-                <span className="text-zinc-500">After-Market</span>
-                <span className="font-medium text-zinc-200">22:00 - 02:00</span>
-              </div>
-            </MotionPanel>
-          )}
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  marketStatus.isOpen ? "bg-emerald-400" : "bg-amber-400/90"
+                }`}
+              />
+              <span>{marketStatus.text}</span>
+            </button>
+          </div>
 
           <button
             type="button"
-            onClick={() => setShowHoursTooltip((prev) => !prev)}
-            aria-expanded={showHoursTooltip}
-            aria-label="Ver horarios de mercado"
-            className="cursor-pointer select-none inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-mono bg-white/[0.03] border border-white/[0.06] text-zinc-300 hover:bg-white/[0.06] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
+            onClick={() => setIsExpanded(true)}
+            aria-label="Expandir gráfico de cartera"
+            title="Ver gráfico en grande"
+            className="w-6 h-6 rounded inline-flex items-center justify-center bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] text-zinc-400 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60"
           >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                marketStatus.isOpen ? "bg-emerald-400" : "bg-amber-400/90"
-              }`}
-            />
-            <span>{marketStatus.text}</span>
+            <Maximize2 className="w-3 h-3" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -725,6 +745,18 @@ export default function ProfitChart({
           onChange={setTimeframe}
         />
       </div>
+
+      {isExpanded && (
+        <PortfolioExpandedChartModal
+          data={data}
+          timeframe={timeframe}
+          onTimeframeChange={setTimeframe}
+          currentView={currentView}
+          onViewChange={setCurrentView}
+          currentBroker={currentBroker}
+          onClose={() => setIsExpanded(false)}
+        />
+      )}
     </section>
   );
 }

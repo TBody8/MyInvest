@@ -69,11 +69,16 @@ function computeDailyChangeFromPositions(
 function mergeEstimatedCharts(t212Points: ChartPoint[], revPoints: ChartPoint[], timeframe: Timeframe): ChartPoint[] {
   if (!t212Points.length) return revPoints;
   if (!revPoints.length) return t212Points;
+  const allTs = [...t212Points, ...revPoints]
+    .map(p => p.timestamp)
+    .filter((t): t is number => typeof t === "number" && Number.isFinite(t));
+  const spanMs = allTs.length >= 2 ? Math.max(...allTs) - Math.min(...allTs) : 0;
+  const useWeeklyAll = timeframe === "ALL" && spanMs > 540 * 86400_000;
   const bucket = (timestamp: number) => {
     const date = new Date(timestamp);
     if (timeframe === "D") return String(Math.floor(timestamp / (15 * 60_000)));
-    const day = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-    return timeframe === "Y" || timeframe === "ALL" ? day.slice(0, day.lastIndexOf("-")) : day;
+    if (useWeeklyAll) return `W-${Math.floor(timestamp / (7 * 86400_000))}`;
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
   };
   const map = new Map<string, { timestamp: number; t212?: ChartPoint; rev?: ChartPoint; tradeEvents: ChartEvent[] }>();
   for (const [source, points] of [["t212", t212Points], ["rev", revPoints]] as const) {

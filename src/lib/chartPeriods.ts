@@ -14,5 +14,6 @@ export function sixMonthsAgo(now: Date): Date {
 export function dailyWindowDays(timeframe: Timeframe, now = new Date()): number {
   if (timeframe === "W") return 7;
   if (timeframe === "6M") return Math.ceil((now.getTime() - sixMonthsAgo(now).getTime()) / 86400_000);
+  if (timeframe === "Y") return 365;
   return 30;
 }

@@ -11,7 +11,7 @@ export function attachChartEvents(points: ChartPoint[], events: ChartEvent[], ti
   if (!result.length) return result;
   const dateKey = (ms: number) => {
     const d = new Date(ms);
-    return `${d.getFullYear()}-${d.getMonth()}${timeframe === "Y" || timeframe === "ALL" ? "" : `-${d.getDate()}`}`;
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
   };
   const first = result[0].timestamp;
   const last = result[result.length - 1].timestamp;
