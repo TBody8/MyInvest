@@ -820,8 +820,8 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                 </p>
                 <p>
                   Usa una instantánea fija y los últimos cuatro intercambios como contexto.
-                  Recuperar lo ya escrito no llama a OpenAI. Cada pregunta nueva sí consume una
-                  consulta. Los datos financieros y tus preguntas se envían a OpenAI; tu tesis solo
+                  Recuperar lo ya escrito no llama a Gemini. Cada pregunta nueva sí consume una
+                  consulta. Los datos financieros y tus preguntas se envían a Gemini; tu tesis solo
                   al autorizar su contraste. El tratamiento del proveedor depende de tu cuenta y sus
                   condiciones.
                 </p>
@@ -846,7 +846,7 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                 {pendingConfirm.kind === "review" && (
                   <>
                     ¿Enviar la última tesis guardada de{" "}
-                    <span className="font-mono text-sky-300">{ticker}</span> a OpenAI para
+                    <span className="font-mono text-sky-300">{ticker}</span> a Gemini para
                     contrastarla críticamente? Los cambios sin guardar no se incluyen y la tesis
                     formará parte de esta conversación hasta iniciar una nueva lectura.
                   </>

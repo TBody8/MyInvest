@@ -10,96 +10,58 @@ type ModelInput = {
   history?: AnalysisTurn[];
 };
 
-function isReasoningModel(model: string): boolean {
-  return /^(gpt-5|o1|o3|o4)/i.test(model);
-}
-
 export async function generateFundamentalAnalysis(input: ModelInput, audit?: (text: string, issue: string | null) => void) {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("AI_NOT_CONFIGURED");
   // Pin the evaluated model rather than an alias that can change underneath
   // a validated prompt. The server administrator can opt into another model.
-  const model = process.env.OPENAI_FUNDAMENTALS_MODEL || "gpt-4.1-mini";
+  const model = process.env.GEMINI_FUNDAMENTALS_MODEL || "gemini-3.1-flash-lite";
   if (!/^[a-zA-Z0-9._-]{1,100}$/.test(model)) throw new Error("AI_NOT_CONFIGURED");
   const facts = [...input.snapshot.facts, ...(input.thesis ? thesisEvidence(input.thesis) : [])];
   const statementSchema = {
-    type: "object",
-    additionalProperties: false,
-    properties: {
-      text: { type: "string" },
-      kind: { type: "string", enum: ["interpretation", "hypothesis", "limitation"] },
-      evidenceIds: { type: "array", items: { type: "string" } },
-    },
-    required: ["text", "kind", "evidenceIds"],
+    type: "OBJECT", properties: {
+      text: { type: "STRING" },
+      kind: { type: "STRING", enum: ["interpretation", "hypothesis", "limitation"] },
+      evidenceIds: { type: "ARRAY", items: { type: "STRING" } },
+    }, required: ["text", "kind", "evidenceIds"],
   };
   let feedback = "";
   let draftToRepair: string | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const systemPrompt = FUNDAMENTAL_ANALYST_PROMPT
-      + (input.action === "review" ? THESIS_REVIEW_PROMPT : "")
-      + (input.action === "quiz" ? QUIZ_PROMPT : "")
-      + (input.action === "grade_quiz" ? GRADE_QUIZ_PROMPT : "")
-      + (draftToRepair ? "\nREPARACIÓN: el borrador NO es válido. Atiende validationFeedback y revisa también los demás apartados, no devuelvas el borrador sin cambios. En review, tanto summary como cada elemento de respaldado, contradicciones y mejoras debe citar conjuntamente la nota thesis.* concreta y un dato o definición. Ejemplo de referencias para una mejora conceptual de la razón de inversión: [\"thesis.reason\", \"scope.methods\"]. Nunca uses las notas por sí solas como prueba financiera." : "");
-
-    const userPayload = JSON.stringify({
-      action: input.action,
-      requiredSections: SECTION_KEYS[input.action],
-      snapshot: { ...input.snapshot, facts },
-      personalThesis: input.thesis || null,
-      quizSubmission: input.quizSubmission || null,
-      conversation: (input.history || []).slice(-4),
-      question: input.question || null,
-      validationFeedback: feedback || null,
-      draftToRepair,
-    });
-
-    const requestBody: Record<string, unknown> = {
-      model,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPayload },
-      ],
-      max_completion_tokens: 2500,
-      ...(isReasoningModel(model) ? { reasoning_effort: "low" } : { temperature: 0.1 }),
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: "fundamental_analysis",
-          strict: true,
-          schema: {
-            type: "object",
-            additionalProperties: false,
-            properties: {
+    const response: Response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: FUNDAMENTAL_ANALYST_PROMPT
+          + (input.action === "review" ? THESIS_REVIEW_PROMPT : "")
+          + (input.action === "quiz" ? QUIZ_PROMPT : "")
+          + (input.action === "grade_quiz" ? GRADE_QUIZ_PROMPT : "")
+          + (draftToRepair ? "\nREPARACIÓN: el borrador NO es válido. Atiende validationFeedback y revisa también los demás apartados, no devuelvas el borrador sin cambios. En review, tanto summary como cada elemento de respaldado, contradicciones y mejoras debe citar conjuntamente la nota thesis.* concreta y un dato o definición. Ejemplo de referencias para una mejora conceptual de la razón de inversión: [\"thesis.reason\", \"scope.methods\"]. Nunca uses las notas por sí solas como prueba financiera." : "") }] },
+        contents: [{ role: "user", parts: [{ text: JSON.stringify({
+          action: input.action, requiredSections: SECTION_KEYS[input.action],
+          snapshot: { ...input.snapshot, facts },
+          personalThesis: input.thesis || null,
+          quizSubmission: input.quizSubmission || null,
+          conversation: (input.history || []).slice(-4),
+          question: input.question || null,
+          validationFeedback: feedback || null,
+          draftToRepair,
+        }) }] }],
+        generationConfig: {
+          temperature: 0.1, maxOutputTokens: 5000, responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT", properties: {
               summary: statementSchema,
-              sections: {
-                type: "array",
-                items: {
-                  type: "object",
-                  additionalProperties: false,
-                  properties: {
-                    key: { type: "string", enum: SECTION_KEYS[input.action] },
-                    items: { type: "array", items: statementSchema },
-                  },
-                  required: ["key", "items"],
-                },
-              },
-            },
-            required: ["summary", "sections"],
+              sections: { type: "ARRAY", items: { type: "OBJECT", properties: {
+                key: { type: "STRING", enum: SECTION_KEYS[input.action] },
+                items: { type: "ARRAY", items: statementSchema },
+              }, required: ["key", "items"] } },
+            }, required: ["summary", "sections"],
           },
         },
-      },
-    };
-
-    const response: Response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify(requestBody),
+      }),
       signal: AbortSignal.timeout(45000),
     });
-
     if (!response.ok) {
       if (audit) audit((await response.text()).replaceAll(apiKey, "[REDACTED]"), `HTTP ${response.status}`);
       // Never log the provider body, API key, thesis or conversation.
@@ -110,20 +72,16 @@ export async function generateFundamentalAnalysis(input: ModelInput, audit?: (te
       }
       throw new Error("AI_PROVIDER_ERROR");
     }
-
     const body = await response.json();
-    const choice = body.choices?.[0];
-    if (choice?.finish_reason && choice.finish_reason !== "stop") throw new Error("AI_INCOMPLETE");
-    const text: string = typeof choice?.message?.content === "string" ? choice.message.content : "";
+    const candidate = body.candidates?.[0];
+    if (candidate?.finishReason && candidate.finishReason !== "STOP") throw new Error("AI_INCOMPLETE");
+    const text: string = candidate?.content?.parts?.filter((p: { text?: string; thought?: boolean }) => !p.thought)
+      .map((p: { text?: string }) => p.text || "").join("") || "";
     try {
       const answer = validateAnalysisAnswer(JSON.parse(text), facts, input.action);
       audit?.(text, null);
-      return {
-        answer,
-        model: typeof body.model === "string" ? body.model : model,
-        attempts: attempt + 1,
-        usage: body.usage || null,
-      };
+      return { answer, model: typeof body.modelVersion === "string" ? body.modelVersion : model,
+        attempts: attempt + 1, usage: body.usageMetadata || null };
     } catch (error) {
       const issue = error && typeof error === "object" && "message" in error ? String(error.message) : "Invalid response";
       audit?.(text, issue);

@@ -28,7 +28,7 @@ function sameOrigin(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return fail("Origen no permitido", 403, "ORIGIN");
-  if (!process.env.OPENAI_API_KEY) return fail("Configura OPENAI_API_KEY en el servidor para activar el análisis.", 503, "AI_NOT_CONFIGURED");
+  if (!process.env.GEMINI_API_KEY) return fail("Configura GEMINI_API_KEY en el servidor para activar el análisis.", 503, "AI_NOT_CONFIGURED");
   let session: AnalystSession | null = null;
   let release: (() => void) | undefined;
   let newlyCreated = false;

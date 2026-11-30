@@ -155,7 +155,7 @@ export default function CompanyHeader({
               aria-haspopup="dialog"
               aria-expanded={!!analystOpen}
               aria-busy={!!analystBusy}
-              title="Segunda lectura con IA · al pulsar se envían los datos financieros a OpenAI"
+              title="Segunda lectura con IA · al pulsar se envían los datos financieros a Gemini"
               className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-xs font-sans font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70 ${
                 analystOpen
                   ? "bg-sky-500/15 border-sky-400/40 text-sky-200"
