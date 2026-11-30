@@ -8,7 +8,7 @@ function load(file, overrides = {}) {
   const code = ts.transpileModule(fs.readFileSync(file, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText;
-  vm.runInNewContext(code, { exports, require, process: { env: { GEMINI_API_KEY: "TEST-NOT-REAL" } },
+  vm.runInNewContext(code, { exports, require, process: { env: { OPENAI_API_KEY: "TEST-NOT-REAL" } },
     Date, Map, Set, Promise, console, Response, URL, Headers, AbortSignal, ...overrides });
   return exports;
 }
@@ -133,7 +133,7 @@ function model(fetch) {
   return load("src/lib/fundamentalAnalystModel.ts", { fetch, require: id => id === "./fundamentalAnalysis" ? logic : require(id) });
 }
 const providerResponse = a => new Response(JSON.stringify({
-  modelVersion: "test-model", candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify(a) }] } }],
+  model: "gpt-4.1-mini", choices: [{ finish_reason: "stop", message: { content: JSON.stringify(a) } }],
 }));
 test("model request is independent, server-key-only and repair is bounded", async () => {
   const calls = [];
@@ -147,10 +147,10 @@ test("model request is independent, server-key-only and repair is bounded", asyn
   assert.equal(result.attempts, 2);
   assert.ok(!calls[0].url.includes("TEST-NOT-REAL"));
   const body = JSON.parse(calls[0].init.body);
-  const content = JSON.parse(body.contents[0].parts[0].text);
+  const content = JSON.parse(body.messages[1].content);
   assert.equal(content.personalThesis, null);
   assert.equal(content.draftToRepair, null);
-  const repairContent = JSON.parse(JSON.parse(calls[1].init.body).contents[0].parts[0].text);
+  const repairContent = JSON.parse(JSON.parse(calls[1].init.body).messages[1].content);
   assert.equal(JSON.parse(repairContent.draftToRepair).summary.evidenceIds[0], "invented");
   assert.ok(repairContent.validationFeedback.includes("Corrige el borrador"));
   assert.equal(content.snapshot.facts.some(f => f.id.startsWith("thesis.")), false);
