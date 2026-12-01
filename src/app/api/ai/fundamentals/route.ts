@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadFundamentals } from "@/lib/fundamentalsServer";
 import { loadMarketRisk } from "@/lib/marketRiskServer";
+import { getRealMarketCandles } from "@/lib/marketHistory";
+import { computeTechnicalSummary } from "@/lib/technicalIndicators";
 import { buildAnalysisSnapshot, parseQuizSubmission, parseSavedThesis, thesisEvidence } from "@/lib/fundamentalAnalysis";
 import { generateFundamentalAnalysis } from "@/lib/fundamentalAnalystModel";
 import { ANALYST_RETENTION_MS, createAnalystSession, getAnalystSession, removeAnalystSession, reserveAnalystCall, type AnalystSession } from "@/lib/fundamentalAnalysisSessions";
@@ -41,14 +43,14 @@ export async function POST(request: NextRequest) {
     const action = body.action as AnalysisAction;
     const ticker = typeof body.ticker === "string" ? body.ticker.trim().toUpperCase() : "";
     const period = body.period as FundamentalPeriodType;
-    if (!["analyze", "chat", "review", "quiz", "grade_quiz"].includes(action) || !/^[A-Z0-9][A-Z0-9.^=_-]{0,39}$/.test(ticker)
+    if (!["analyze", "chat", "review", "quiz", "grade_quiz", "debate", "committee"].includes(action) || !/^[A-Z0-9][A-Z0-9.^=_-]{0,39}$/.test(ticker)
       || !["annual", "quarterly", "ttm"].includes(period))
       return fail("Acción, ticker o período no válidos", 400, "INPUT");
     if (action === "analyze" && (body.thesis || body.question || body.sessionId))
       return fail("La primera lectura debe ser independiente y sin tesis.", 400, "INPUT");
     if (action === "chat" && (typeof body.question !== "string" || !body.question.trim() || body.question.length > 3000 || body.thesis))
       return fail("Pregunta no válida. La tesis requiere la acción de contraste explícita.", 400, "INPUT");
-    if ((action === "quiz" || action === "grade_quiz") && body.thesis)
+    if (["quiz", "grade_quiz", "debate", "committee"].includes(action) && body.thesis)
       return fail("La tesis requiere la acción de contraste explícita.", 400, "INPUT");
     const quizSubmission = action === "grade_quiz" ? parseQuizSubmission(body.quizSubmission) : undefined;
     const newThesis = action === "review" && body.thesisConsent === true ? parseSavedThesis(body.thesis) : undefined;
@@ -64,13 +66,15 @@ export async function POST(request: NextRequest) {
     }
     release = reserveAnalystCall();
     if (action === "analyze") {
-      const [core, valuation, risk] = await Promise.all([
+      const [core, valuation, risk, candles] = await Promise.all([
         loadFundamentals(ticker, period, "core", { allowStale: false }),
         loadFundamentals(ticker, "annual", "valuation", { allowStale: false }).catch(() => null),
         loadMarketRisk(ticker).catch(() => null),
+        getRealMarketCandles(ticker, "Y").catch(() => []),
       ]);
       if (!core.data.history.length) return fail("Sin cuentas publicadas suficientes para analizar este activo.", 422, "NO_ACCOUNTS");
-      const snapshot = buildAnalysisSnapshot(core.data, valuation?.data, risk);
+      const technical = candles.length >= 2 ? computeTechnicalSummary(candles) : null;
+      const snapshot = buildAnalysisSnapshot(core.data, valuation?.data, risk, technical);
       snapshot.coreVersion = core.data.contentVersion;
       // Keep the caller identity separate from the provider's canonical symbol.
       snapshot.ticker = ticker;

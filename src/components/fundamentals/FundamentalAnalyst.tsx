@@ -16,9 +16,11 @@ import {
   HelpCircle,
   Loader2,
   RefreshCw,
+  Scale,
   Send,
   ShieldCheck,
   Sparkles,
+  Users,
   X,
 } from "lucide-react";
 import type { FundamentalPeriodType, FundamentalSubmenuTab } from "@/types/fundamentals";
@@ -81,20 +83,32 @@ const headings: Record<SectionKey, string> = {
   preguntas: "Preguntas para comprobar tu lectura",
   aciertos: "Qué has entendido bien",
   correcciones: "Qué corregir o matizar y por qué",
+  alcista: "Tesis alcista · Bull",
+  bajista: "Tesis bajista · Bear",
+  veredicto: "Síntesis y qué desempataría",
+  calidad: "Calidad y moat · estilo Buffett–Munger",
+  crecimiento: "Crecimiento razonable · estilo Lynch",
+  margen_seguridad: "Riesgo y margen de seguridad · estilo Graham–Burry",
 };
 
 const sectionAccent: Partial<Record<SectionKey, { border: string; title: string }>> = {
   fortalezas: { border: "border-emerald-400/45", title: "text-emerald-300" },
   respaldado: { border: "border-emerald-400/45", title: "text-emerald-300" },
   aciertos: { border: "border-emerald-400/45", title: "text-emerald-300" },
+  alcista: { border: "border-emerald-400/50", title: "text-emerald-300" },
   riesgos: { border: "border-rose-400/45", title: "text-rose-300" },
   contradicciones: { border: "border-rose-400/45", title: "text-rose-300" },
   correcciones: { border: "border-rose-400/45", title: "text-rose-300" },
+  bajista: { border: "border-rose-400/50", title: "text-rose-300" },
   comprobar: { border: "border-amber-400/40", title: "text-amber-300" },
   sin_demostrar: { border: "border-amber-400/40", title: "text-amber-300" },
   omisiones: { border: "border-amber-400/40", title: "text-amber-300" },
+  margen_seguridad: { border: "border-amber-400/45", title: "text-amber-300" },
   mejoras: { border: "border-sky-400/45", title: "text-sky-300" },
   respuesta: { border: "border-sky-400/45", title: "text-sky-300" },
+  veredicto: { border: "border-sky-400/50", title: "text-sky-300" },
+  calidad: { border: "border-emerald-400/40", title: "text-emerald-200" },
+  crecimiento: { border: "border-violet-400/45", title: "text-violet-300" },
 };
 
 const periodLabels: Record<FundamentalPeriodType, string> = {
@@ -532,7 +546,7 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
           </div>
 
           {last && !readOnly && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <button
                 type="button"
                 disabled={busy || loadingThesis}
@@ -548,12 +562,38 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                 onClick={() => {
                   setPendingConfirm(null);
                   setMissingThesis(false);
+                  void send("debate");
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/25 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1.5 text-xs font-medium text-emerald-200 disabled:opacity-40 transition-colors ${focusRing}`}
+              >
+                <Scale className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                <span>Bull vs. Bear</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setPendingConfirm(null);
+                  setMissingThesis(false);
+                  void send("committee");
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border border-violet-400/25 bg-violet-500/10 hover:bg-violet-500/20 px-2.5 py-1.5 text-xs font-medium text-violet-200 disabled:opacity-40 transition-colors ${focusRing}`}
+              >
+                <Users className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                <span>Comité</span>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setPendingConfirm(null);
+                  setMissingThesis(false);
                   void send("quiz");
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-lg border border-sky-400/25 bg-sky-500/10 hover:bg-sky-500/20 px-2.5 py-1.5 text-xs font-medium text-sky-200 disabled:opacity-40 transition-colors ${focusRing}`}
               >
                 <HelpCircle className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
-                <span>Ponme a prueba (3 preguntas)</span>
+                <span>Ponme a prueba</span>
               </button>
             </div>
           )}
@@ -622,11 +662,15 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                 ? "Contraste de tu tesis guardada"
                 : action === "analyze"
                   ? "Informe de la empresa"
-                  : action === "quiz"
-                    ? "Ponme a prueba · 3 preguntas"
-                    : action === "grade_quiz"
-                      ? "Corrección de tus respuestas"
-                      : "Respuesta de IA";
+                  : action === "debate"
+                    ? "Debate adversarial · Bull vs. Bear"
+                    : action === "committee"
+                      ? "Comité de inversión · 3 estilos"
+                      : action === "quiz"
+                        ? "Ponme a prueba · 3 preguntas"
+                        : action === "grade_quiz"
+                          ? "Corrección de tus respuestas"
+                          : "Respuesta de IA";
 
             return (
               <article
@@ -743,13 +787,17 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
               <span>
                 {pending === "review"
                   ? "Contrastando tu tesis con la evidencia…"
-                  : pending === "quiz"
-                    ? "Preparando 3 preguntas clave sobre estas cuentas…"
-                    : pending === "grade_quiz"
-                      ? "Corrigiendo tus respuestas frente a los datos…"
-                      : pending === "chat"
-                        ? "Preparando respuesta…"
-                        : "Consultando datos y preparando el informe…"}
+                  : pending === "debate"
+                    ? "Preparando debate Bull vs. Bear con fundamentales y técnico…"
+                    : pending === "committee"
+                      ? "Evaluando con el comité de 3 estilos…"
+                      : pending === "quiz"
+                        ? "Preparando 3 preguntas clave sobre estas cuentas…"
+                        : pending === "grade_quiz"
+                          ? "Corrigiendo tus respuestas frente a los datos…"
+                          : pending === "chat"
+                            ? "Preparando respuesta…"
+                            : "Consultando datos y preparando el informe…"}
               </span>
             </div>
           )}

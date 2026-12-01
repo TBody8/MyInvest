@@ -171,6 +171,8 @@ function routeHarness() {
     "next/server": { NextResponse: Response },
     "@/lib/fundamentalsServer": { loadFundamentals: async () => ({ data: makeData() }) },
     "@/lib/marketRiskServer": { loadMarketRisk: async () => { throw new Error("Unavailable"); } },
+    "@/lib/marketHistory": { getRealMarketCandles: async () => [] },
+    "@/lib/technicalIndicators": { computeTechnicalSummary: () => null },
     "@/lib/fundamentalAnalysis": logic,
     "@/lib/fundamentalAnalysisSessions": sessions,
     "@/lib/fundamentalConversationRepository": {
@@ -289,4 +291,46 @@ test("quiz and grade_quiz validate structure, references and submissions", () =>
   };
   const validGrade = logic.validateAnalysisAnswer(gradeAnswer, snap.facts, "grade_quiz");
   assert.equal(validGrade.sections.find(s => s.key === "correcciones").items.length, 1);
+});
+test("debate (Bull vs Bear) and committee (3 styles) validate with technical facts", async () => {
+  const technical = {
+    currentPrice: 150, sma50: 160, sma200: 140,
+    distanceToSma50Pct: -6.25, distanceToSma200Pct: 7.14,
+    rsi14: 38.5, high52w: 200, low52w: 110,
+    drawdownFrom52wHighPct: -25.0, positionIn52wRangePct: 44.4,
+    return1mPct: -8.0, return6mPct: 12.0, return1yPct: 24.5, sessionsCount: 252,
+  };
+  const snap = logic.buildAnalysisSnapshot(makeData(), null, null, technical);
+  assert.equal(snap.facts.find(f => f.id === "technical.rsi14").value, 38.5);
+  assert.equal(snap.facts.find(f => f.id === "technical.distanceToSma200Pct").value, 7.14);
+
+  const debateAnswer = {
+    summary: { text: "El debate contrapone la expansión de ventas frente al deterioro de la caja libre.", kind: "interpretation", evidenceIds: ["yoy.revenue", "yoy.freeCashFlow"] },
+    sections: [
+      { key: "alcista", items: [{ text: "Los ingresos avanzan interanualmente y el precio se mantiene sobre la media larga.", kind: "interpretation", evidenceIds: ["yoy.revenue", "technical.distanceToSma200Pct"] }] },
+      { key: "bajista", items: [{ text: "El flujo libre de caja se deteriora con caída del flujo operativo y mayor desembolso en CapEx.", kind: "interpretation", evidenceIds: ["change.freeCashFlow", "change.operatingCashFlow", "change.capex"] }] },
+      { key: "veredicto", items: [{ text: "Conviene vigilar si el flujo operativo vuelve a crecer junto con el pulso técnico.", kind: "hypothesis", evidenceIds: ["change.operatingCashFlow", "technical.rsi14"] }] },
+      { key: "limites", items: [{ text: "No hay desglose por segmentos ni coste de capital calculado.", kind: "limitation", evidenceIds: ["scope.methods"] }] },
+    ],
+  };
+  const validDebate = logic.validateAnalysisAnswer(debateAnswer, snap.facts, "debate");
+  assert.equal(validDebate.sections.length, 4);
+
+  const committeeAnswer = {
+    summary: { text: "El comité valora el crecimiento comercial pero exige prudencia por la conversión de caja.", kind: "interpretation", evidenceIds: ["yoy.revenue", "accounts.2025-12-31.fcfToProfit"] },
+    sections: [
+      { key: "calidad", items: [{ text: "El retorno sobre el capital invertido y los márgenes requieren confirmar estabilidad en caja.", kind: "interpretation", evidenceIds: ["accounts.2025-12-31.roic", "accounts.2025-12-31.operatingMargin"] }] },
+      { key: "crecimiento", items: [{ text: "La expansión de ingresos convive con una mayor inversión en capital.", kind: "interpretation", evidenceIds: ["yoy.revenue", "accounts.2025-12-31.capexToRevenue"] }] },
+      { key: "margen_seguridad", items: [{ text: "La caída desde máximos y la deuda exigen cautela sobre el margen de seguridad.", kind: "interpretation", evidenceIds: ["technical.drawdownFrom52wHighPct", "accounts.2025-12-31.netDebt"] }] },
+      { key: "limites", items: [{ text: "Falta histórico amplio de múltiplos comparables.", kind: "limitation", evidenceIds: ["valuation.historyCoverage"] }] },
+    ],
+  };
+  const validCommittee = logic.validateAnalysisAnswer(committeeAnswer, snap.facts, "committee");
+  assert.equal(validCommittee.sections.length, 4);
+
+  const { route, req } = routeHarness();
+  const created = await (await route.POST(req({ ticker: "TEST", period: "annual", action: "analyze" }))).json();
+  assert.equal((await route.POST(req({ ticker: "TEST", period: "annual", sessionId: created.sessionId, action: "debate" }))).status, 200);
+  assert.equal((await route.POST(req({ ticker: "TEST", period: "annual", sessionId: created.sessionId, action: "committee" }))).status, 200);
+  assert.equal((await route.POST(req({ ticker: "TEST", period: "annual", sessionId: created.sessionId, action: "debate", thesis: {} }))).status, 400);
 });

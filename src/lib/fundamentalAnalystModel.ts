@@ -1,4 +1,4 @@
-import { FUNDAMENTAL_ANALYST_PROMPT, GRADE_QUIZ_PROMPT, QUIZ_PROMPT, THESIS_REVIEW_PROMPT, SECTION_KEYS, thesisEvidence, validateAnalysisAnswer } from "./fundamentalAnalysis";
+import { COMMITTEE_PROMPT, DEBATE_PROMPT, FUNDAMENTAL_ANALYST_PROMPT, GRADE_QUIZ_PROMPT, QUIZ_PROMPT, THESIS_REVIEW_PROMPT, SECTION_KEYS, thesisEvidence, validateAnalysisAnswer } from "./fundamentalAnalysis";
 import type { AnalysisAction, AnalysisSnapshot, AnalysisTurn, QuizSubmission, SavedThesis } from "@/types/fundamentalAnalysis";
 
 type ModelInput = {
@@ -36,19 +36,21 @@ export async function generateFundamentalAnalysis(input: ModelInput, audit?: (te
           + (input.action === "review" ? THESIS_REVIEW_PROMPT : "")
           + (input.action === "quiz" ? QUIZ_PROMPT : "")
           + (input.action === "grade_quiz" ? GRADE_QUIZ_PROMPT : "")
+          + (input.action === "debate" ? DEBATE_PROMPT : "")
+          + (input.action === "committee" ? COMMITTEE_PROMPT : "")
           + (draftToRepair ? "\nREPARACIÓN: el borrador NO es válido. Atiende validationFeedback y revisa también los demás apartados, no devuelvas el borrador sin cambios. En review, tanto summary como cada elemento de respaldado, contradicciones y mejoras debe citar conjuntamente la nota thesis.* concreta y un dato o definición. Ejemplo de referencias para una mejora conceptual de la razón de inversión: [\"thesis.reason\", \"scope.methods\"]. Nunca uses las notas por sí solas como prueba financiera." : "") }] },
         contents: [{ role: "user", parts: [{ text: JSON.stringify({
           action: input.action, requiredSections: SECTION_KEYS[input.action],
           snapshot: { ...input.snapshot, facts },
           personalThesis: input.thesis || null,
           quizSubmission: input.quizSubmission || null,
-          conversation: (input.history || []).slice(-4),
+          conversation: input.action === "chat" ? (input.history || []).slice(-4) : [],
           question: input.question || null,
           validationFeedback: feedback || null,
           draftToRepair,
         }) }] }],
         generationConfig: {
-          temperature: 0.1, maxOutputTokens: 5000, responseMimeType: "application/json",
+          temperature: 0.1, maxOutputTokens: 3500, responseMimeType: "application/json",
           responseSchema: {
             type: "OBJECT", properties: {
               summary: statementSchema,
@@ -60,7 +62,7 @@ export async function generateFundamentalAnalysis(input: ModelInput, audit?: (te
           },
         },
       }),
-      signal: AbortSignal.timeout(45000),
+      signal: AbortSignal.timeout(60000),
     });
     if (!response.ok) {
       if (audit) audit((await response.text()).replaceAll(apiKey, "[REDACTED]"), `HTTP ${response.status}`);

@@ -1,6 +1,6 @@
 import type { FundamentalPeriodType } from "./fundamentals";
 
-export type AnalysisAction = "analyze" | "chat" | "review" | "quiz" | "grade_quiz";
+export type AnalysisAction = "analyze" | "chat" | "review" | "quiz" | "grade_quiz" | "debate" | "committee";
 export type Evidence = {
   id: string;
   label: string;
@@ -27,7 +27,9 @@ export type AnalysisStatement = {
 };
 export type SectionKey = "fortalezas" | "riesgos" | "comprobar" | "limites"
   | "respaldado" | "sin_demostrar" | "contradicciones" | "omisiones" | "mejoras" | "respuesta"
-  | "preguntas" | "aciertos" | "correcciones";
+  | "preguntas" | "aciertos" | "correcciones"
+  | "alcista" | "bajista" | "veredicto"
+  | "calidad" | "crecimiento" | "margen_seguridad";
 export type QuizSubmission = {
   questions: string[];
   answers: string[];

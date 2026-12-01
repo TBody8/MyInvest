@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import type { CompanyFundamentalsData, FundamentalHistoryPoint, MarketRisk } from "@/types/fundamentals";
 import type { AnalysisAction, AnalysisAnswer, AnalysisSnapshot, Evidence, QuizSubmission, SavedThesis, SectionKey } from "@/types/fundamentalAnalysis";
+import type { TechnicalSummary } from "./technicalIndicators";
 
 const metrics: Array<[keyof FundamentalHistoryPoint, string, string, Evidence["origin"]]> = [
   ["revenue", "Ingresos", "cuentas", "published"],
@@ -26,7 +27,7 @@ const metrics: Array<[keyof FundamentalHistoryPoint, string, string, Evidence["o
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const ratio = (n: unknown, d: unknown) => finite(n) && finite(d) && d > 0 ? n / d * 100 : null;
 
-export function buildAnalysisSnapshot(data: CompanyFundamentalsData, valuation?: CompanyFundamentalsData | null, risk?: MarketRisk | null): AnalysisSnapshot {
+export function buildAnalysisSnapshot(data: CompanyFundamentalsData, valuation?: CompanyFundamentalsData | null, risk?: MarketRisk | null, technical?: TechnicalSummary | null): AnalysisSnapshot {
   const facts: Evidence[] = [];
   const add = (id: string, label: string, value: Evidence["value"], unit: string, origin: Evidence["origin"], period?: string) =>
     facts.push({ id, label, value, unit, origin, ...(period ? { period } : {}) });
@@ -104,6 +105,13 @@ export function buildAnalysisSnapshot(data: CompanyFundamentalsData, valuation?:
   add("market.beta", "Beta calculada frente al S&P 500, ventana de un año", risk?.beta ?? null, "x", "calculated");
   add("market.volatility", "Volatilidad histórica anualizada, ventana de un año", risk?.volatility ?? null, "%", "calculated");
   add("market.coverage", "Cobertura de riesgo", risk ? `${risk.start} – ${risk.end}; ${risk.observations} rendimientos; ${risk.betaObservations} pares para beta. Divisas de cotización sin conversión y horarios no sincronizados.` : "No disponible en esta lectura", "", "coverage");
+  if (technical) {
+    add("technical.distanceToSma50Pct", "Distancia del precio a la media móvil de cincuenta sesiones", technical.distanceToSma50Pct, "%", "calculated");
+    add("technical.distanceToSma200Pct", "Distancia del precio a la media móvil de doscientas sesiones", technical.distanceToSma200Pct, "%", "calculated");
+    add("technical.rsi14", "RSI de catorce sesiones", technical.rsi14, "pts", "calculated");
+    add("technical.drawdownFrom52wHighPct", "Caída desde máximo de cincuenta y dos semanas", technical.drawdownFrom52wHighPct, "%", "calculated");
+    add("technical.return1yPct", "Rentabilidad bursátil acumulada a un año", technical.return1yPct, "%", "calculated");
+  }
   const content = { ticker: data.profile.ticker, symbol: data.profile.symbol, name: data.profile.name,
     period: data.periodType, retrievedAt: data.retrievedAt || null, facts };
   return { ...content, id: createHash("sha256").update(JSON.stringify(content)).digest("hex"), createdAt: new Date().toISOString() };
@@ -122,6 +130,8 @@ export const SECTION_KEYS: Record<AnalysisAction, SectionKey[]> = {
   chat: ["respuesta", "comprobar", "limites"],
   quiz: ["preguntas", "limites"],
   grade_quiz: ["aciertos", "correcciones", "limites"],
+  debate: ["alcista", "bajista", "veredicto", "limites"],
+  committee: ["calidad", "crecimiento", "margen_seguridad", "limites"],
 };
 
 export const FUNDAMENTAL_ANALYST_PROMPT = `Eres una segunda lectura crítica de fundamentales, en español, no un asesor que decide por el usuario.
@@ -189,6 +199,26 @@ En summary da un veredicto breve, honesto y constructivo sobre su comprensión g
 En aciertos explica qué ha entendido bien y cómo lo respaldan los datos citados.
 En correcciones señala con claridad qué ha interpretado mal, qué matiz importante se le escapó o qué dejó sin responder, explicando el porqué con los datos verificados.
 No evalúes a la persona ni des órdenes de compra o venta; evalúa su comprensión financiera. Mantén cero cifras en la prosa y cita los evidenceIds exactos.`;
+
+export const DEBATE_PROMPT = `
+MODO ESPECÍFICO: DEBATE ADVERSARIAL ALCISTA (BULL) VS. BAJISTA (BEAR).
+Tu objetivo es romper el sesgo de confirmación enfrentando los argumentos más sólidos a favor frente a las objeciones más duras en contra, integrando tanto las cuentas fundamentales (crecimiento, márgenes, caja libre, deuda, retorno al accionista/dilución y valoración) como el contexto técnico si está disponible en technical.* (medias móviles, RSI, caída desde máximos y tendencia bursátil).
+En summary resume en dos frases cuál es el eje central de tensión entre alcistas y bajistas.
+ALCISTA: presenta hasta tres argumentos rigurosos a favor respaldados por datos verificados (sin entusiasmo vacío ni promesas).
+BAJISTA: presenta hasta tres objeciones o riesgos duros respaldados por datos verificados (deuda, compresión, CapEx/FCF, dilución, múltiplos o debilidad técnica).
+VEREDICTO: explica qué señales concretas (fundamentales o técnicas) desempatarían este debate y qué debería comprobar el inversor antes de actuar, sin dar órdenes de compra o venta ni precios objetivo propios.
+LIMITES: qué información clave falta en esta instantánea para cerrar el debate.
+Mantén cero cifras en la prosa y cita siempre evidenceIds existentes.`;
+
+export const COMMITTEE_PROMPT = `
+MODO ESPECÍFICO: COMITÉ DE INVERSIÓN (TRES ESTILOS COMPLEMENTARIOS).
+Evalúa esta misma empresa a través de tres lentes clásicas de inversión usando EXCLUSIVAMENTE los hechos verificados de la instantánea (incluidos datos técnicos technical.* si existen). No hables en primera persona imitando celebridades; aplica sus criterios analíticos con rigor sobrio.
+En summary sintetiza en dos frases dónde coinciden y dónde discrepan los tres enfoques sobre esta empresa.
+CALIDAD (enfoque calidad y ventaja competitiva, estilo Buffett–Munger): evalúa estabilidad y nivel de márgenes, ROIC/ROE, conversión de beneficio en caja libre, solidez de balance y disciplina en recompras o dividendos.
+CRECIMIENTO (enfoque crecimiento razonable, estilo Peter Lynch): evalúa tracción de ingresos y BPA, reinversión de capital (CapEx sobre ingresos), y la relación entre múltiplos y expectativas (Forward PER / PEG si están disponibles).
+MARGEN_SEGURIDAD (enfoque riesgo y margen de seguridad, estilo Graham–Burry): evalúa deuda neta, cobertura de intereses, FCF Yield, valoración exigente o riesgo técnico/volatilidad y qué escenario adverso pondría en peligro el capital.
+LIMITES: qué métricas o comparables faltan para completar el juicio del comité.
+No des órdenes de compra ni venta. Mantén cero cifras en la prosa y cita siempre evidenceIds existentes.`;
 
 /** Structural/traceability gate, not a claim of automatic semantic truth. */
 export function validateAnalysisAnswer(value: unknown, facts: Evidence[], action: AnalysisAction): AnalysisAnswer {
