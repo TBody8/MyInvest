@@ -12,7 +12,7 @@ interface NewsData {
   items: Array<{ title: string; url: string; publisher: string | null; publishedAt: string | null }>;
 }
 
-export default function CompanyNews({ ticker }: { ticker: string }) {
+export default function CompanyNews({ ticker, currency = "USD" }: { ticker: string; currency?: string | null }) {
   const force = useRef(false);
 
   const { data, isPending, isFetching, error, refetch } = useQuery<NewsData>({
@@ -110,14 +110,14 @@ export default function CompanyNews({ ticker }: { ticker: string }) {
               <span>
                 Soporte:{" "}
                 <strong className="font-mono tabular-nums text-zinc-200 font-medium">
-                  {formatPriceEs(intel.supportLevels[0], "USD")}
+                  {formatPriceEs(intel.supportLevels[0], currency)}
                 </strong>
               </span>
               {intel.resistanceLevels && intel.resistanceLevels.length > 0 && (
                 <span>
                   · Resistencia:{" "}
                   <strong className="font-mono tabular-nums text-zinc-200 font-medium">
-                    {formatPriceEs(intel.resistanceLevels[0], "USD")}
+                    {formatPriceEs(intel.resistanceLevels[0], currency)}
                   </strong>
                 </span>
               )}

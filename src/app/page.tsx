@@ -16,6 +16,7 @@ import SettingsDrawer from "@/components/dashboard/SettingsDrawer";
 import UnpricedPositions from "@/components/UnpricedPositions";
 import SueloIndicatorBar from "@/components/dashboard/SueloIndicatorBar";
 import MotionPanel from "@/components/ui/MotionPanel";
+import ObsidianBackdrop from "@/components/ui/ObsidianBackdrop";
 import { DashboardData, BrokerFilter, T212Position, Timeframe } from "@/types/trading212";
 import { AlertCircle, RefreshCw } from "lucide-react";
 import { fetchDashboardData } from "@/lib/dashboardClient";
@@ -122,7 +123,9 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#080b11] text-zinc-100 flex flex-col font-sans overflow-x-clip">
+    <div className="relative isolate min-h-screen text-zinc-100 flex flex-col font-sans overflow-x-clip">
+      <ObsidianBackdrop variant={activeMainTab} />
+
       {/* Header Fijo con Selector de Carteras y Switcher Macro & Radar */}
       <Header
         currentBroker={currentBroker}
@@ -145,7 +148,7 @@ export default function DashboardPage() {
       />
 
       {/* Contenido Principal */}
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-3 pb-10 space-y-3 sm:space-y-4 overflow-x-clip">
+      <main className="relative z-10 flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 pt-3 pb-10 space-y-3 sm:space-y-4 overflow-x-clip">
         {/* Skeleton de carga minimalista */}
         {activeMainTab === "portfolio" && isLoading && (
           <div className="space-y-4 pt-3">

@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   if (!/^[A-Z0-9][A-Z0-9.^_-]{0,39}$/.test(ticker)) return NextResponse.json({ error: "Ticker no válido" }, { status: 400 });
   try {
     const symbol = await resolveMarketSymbol(ticker);
-    const key = `industry-v1:${symbol}`;
+    const key = `industry-v3:${symbol}`;
     const cached = await readFundamentalsCache(key);
     if (cached && Date.now() - cached.timestamp < 24 * 60 * 60_000) {
       return NextResponse.json(cached.data, { headers: { "Cache-Control": "no-store" } });

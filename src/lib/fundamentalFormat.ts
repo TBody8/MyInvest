@@ -24,6 +24,12 @@ export function getCurrencySymbol(currency?: string | null): string {
   return CURRENCY_SYMBOLS[currency] ?? `${currency} `;
 }
 
+export function isSameCurrency(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return true;
+  const norm = (c: string) => (c === "GBp" || c === "GBX" ? "GBP" : c.toUpperCase());
+  return norm(a) === norm(b);
+}
+
 export function formatDecimalEs(value: number | null | undefined, digits = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   return value.toLocaleString("es-ES", {
@@ -38,13 +44,15 @@ export function formatPriceEs(
   digits = 2,
 ): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  // Yahoo Finance devuelve acciones de Londres (GBp / GBX) en peniques (100 GBp = 1 GBP)
+  const normalized = currency === "GBp" || currency === "GBX" ? value / 100 : value;
   const sym = getCurrencySymbol(currency);
-  const abs = Math.abs(value);
+  const abs = Math.abs(normalized);
   const formatted = abs.toLocaleString("es-ES", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
-  return `${value < 0 ? "-" : ""}${sym}${formatted}`;
+  return `${normalized < 0 ? "-" : ""}${sym}${formatted}`;
 }
 
 export function formatCompactCurrencyEs(

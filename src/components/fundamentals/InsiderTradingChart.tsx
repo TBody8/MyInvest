@@ -160,11 +160,13 @@ function InsiderTransactionsTable({
   transactions,
   isCongress,
   formatUsd,
+  formatSharePrice,
   maxHeightClass = "max-h-60",
 }: {
   transactions: InsiderTransactionItem[];
   isCongress: boolean;
   formatUsd: (value: number | null) => string;
+  formatSharePrice: (value: number | null) => string;
   maxHeightClass?: string;
 }) {
   if (!transactions.length) {
@@ -237,7 +239,7 @@ function InsiderTransactionsTable({
                 )}
                 {!isCongress && (
                   <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-300 whitespace-nowrap">
-                    {tx.price != null ? formatUsd(tx.price) : "—"}
+                    {tx.price != null ? formatSharePrice(tx.price) : "—"}
                   </td>
                 )}
                 <td
@@ -467,6 +469,12 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
   const unavailable = data?.coverage?.status === "unavailable";
   const isCongress = source === "congress";
   const formatUsd = (value: number | null) => formatMoney(value, data?.transactionCurrency ?? null);
+  const formatSharePrice = (value: number | null) => {
+    if (value == null || !Number.isFinite(value)) return "—";
+    return data?.transactionCurrency
+      ? formatPriceEs(value, data.transactionCurrency, 2)
+      : formatDecimalEs(value, 2);
+  };
   const coverageNotice = unavailable ? (
     <p role="status" className="text-xs text-zinc-400">
       Fuente no disponible; no equivale a cero operaciones.
@@ -901,6 +909,7 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                     transactions={transactions}
                     isCongress={isCongress}
                     formatUsd={formatUsd}
+                    formatSharePrice={formatSharePrice}
                     maxHeightClass="max-h-60"
                   />
                 )}
@@ -1133,6 +1142,7 @@ export default function InsiderTradingChart({ ticker }: InsiderTradingChartProps
                   transactions={filteredModalTransactions}
                   isCongress={isCongress}
                   formatUsd={formatUsd}
+                    formatSharePrice={formatSharePrice}
                   maxHeightClass="max-h-64"
                 />
               </div>

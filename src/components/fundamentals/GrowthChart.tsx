@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { BarChart3, Users } from "lucide-react";
+import { ArrowLeftRight, BarChart3, Users } from "lucide-react";
+import type { ComparableMetricKey } from "./MetricCompareModal";
 import {
   Bar,
   BarChart,
@@ -29,6 +30,7 @@ interface GrowthChartProps {
   history: FundamentalHistoryPoint[];
   forecasts: FundamentalForecastPoint[];
   currency: string;
+  onCompare?: (metricKey: ComparableMetricKey, label: string, unit: "currency" | "percent" | "multiple") => void;
 }
 
 interface SeriesPoint {
@@ -52,6 +54,7 @@ export default function GrowthChart({
   history,
   forecasts,
   currency,
+  onCompare,
 }: GrowthChartProps) {
   const [selectedMetric, setSelectedMetric] = useState<GrowthMetric>("revenue");
   const [activeItemIndex, setActiveItemIndex] = useState<number | null>(null);
@@ -153,43 +156,65 @@ export default function GrowthChart({
       className="rounded-xl border border-white/[0.07] bg-[#0e131f]/70 p-4 sm:p-5 space-y-4 font-sans"
     >
       {/* Cabecera y selector de métrica */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2 min-w-0">
-          <BarChart3 className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-white truncate">
-            Crecimiento y previsión futura
-          </h2>
+      <div className="space-y-3 pb-3 border-b border-white/[0.06]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <BarChart3 className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-white">
+              Crecimiento y previsión futura
+            </h2>
+            {history.length > 0 && (
+              <span className="text-[11px] font-mono tabular-nums text-zinc-400 shrink-0">
+                ({history.length} per.)
+              </span>
+            )}
+          </div>
+
+          {onCompare && (selectedMetric === "revenue" || selectedMetric === "netIncome") && (
+            <button
+              type="button"
+              onClick={() =>
+                onCompare(
+                  selectedMetric,
+                  selectedMetric === "revenue" ? "Ingresos" : "Beneficio neto",
+                  "currency"
+                )
+              }
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-white/[0.1] bg-white/[0.04] text-zinc-200 hover:bg-white/[0.08] hover:text-white transition-colors shrink-0"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+              <span>Comparar</span>
+            </button>
+          )}
         </div>
 
-        <div className="relative max-w-full sm:max-w-none">
-          <div
-            role="tablist"
-            aria-label="Métrica de crecimiento"
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            {METRICS.map((m) => {
-              const selected = selectedMetric === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => {
-                    setSelectedMetric(m.id);
-                    setActiveItemIndex(null);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
-                    selected
-                      ? "bg-sky-500/15 text-sky-200 border border-sky-400/30"
-                      : "text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.04]"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              );
-            })}
-          </div>
+        <div
+          role="tablist"
+          aria-label="Métrica de crecimiento"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {METRICS.map((m) => {
+            const selected = selectedMetric === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => {
+                  setSelectedMetric(m.id);
+                  setActiveItemIndex(null);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/60 ${
+                  selected
+                    ? "bg-sky-500/15 text-sky-200 border border-sky-400/30"
+                    : "text-zinc-400 hover:text-zinc-200 border border-transparent hover:bg-white/[0.04]"
+                }`}
+              >
+                {m.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -266,7 +291,7 @@ export default function GrowthChart({
                 minTickGap={12}
               />
               <YAxis
-                width={62}
+                width={70}
                 tick={{ fontSize: 11, fill: "#a1a1aa" }}
                 axisLine={false}
                 tickLine={false}

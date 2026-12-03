@@ -159,7 +159,7 @@ export default function CapexChart({ history, currency }: CapexChartProps) {
                 minTickGap={14}
               />
               <YAxis
-                width={60}
+                width={70}
                 tick={{ fontSize: 11, fill: "#a1a1aa" }}
                 axisLine={false}
                 tickLine={false}

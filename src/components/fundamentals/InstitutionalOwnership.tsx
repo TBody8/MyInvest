@@ -50,7 +50,13 @@ function OwnershipTooltip({
   );
 }
 
-export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
+export default function InstitutionalOwnership({
+  ticker,
+  currency = "USD",
+}: {
+  ticker: string;
+  currency?: string | null;
+}) {
   const [showMutualFunds, setShowMutualFunds] = useState(false);
 
   const { data, isPending, isFetching, error, refetch } = useQuery<OwnershipData>({
@@ -246,7 +252,7 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
                     {s.superinvestor}
                   </span>
                   <span className="text-[11px] text-zinc-400 font-mono tabular-nums">
-                    {formatInt(s.shares)} accs · {formatCompactCurrencyEs(s.value, "USD")}
+                    {formatInt(s.shares)} accs · {formatCompactCurrencyEs(s.value, currency)}
                   </span>
                 </div>
                 <div className="text-right shrink-0">
@@ -408,7 +414,7 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
                         {formatInt(h.shares)}
                       </td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums text-sky-400 font-medium whitespace-nowrap">
-                        {formatCompactCurrencyEs(h.value, "USD")}
+                        {formatCompactCurrencyEs(h.value, currency)}
                       </td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-200 whitespace-nowrap">
                         {formatPercentEs(h.pctHeld, 2)}
@@ -461,7 +467,7 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
                     <th className="py-2 pr-3 font-medium">Fondo / ETF</th>
                     <th className="py-2 px-3 text-right font-medium">Acciones</th>
                     <th className="py-2 px-3 text-right font-medium">Valor mercado</th>
-                    <th className="py-2 px-3 text-right font-medium">% cartera</th>
+                    <th className="py-2 px-3 text-right font-medium">% empresa</th>
                     <th className="py-2 pl-3 text-right font-medium">Δ trimestre</th>
                   </tr>
                 </thead>
@@ -473,7 +479,7 @@ export default function InstitutionalOwnership({ ticker }: { ticker: string }) {
                         {formatInt(mf.shares)}
                       </td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums text-sky-400 whitespace-nowrap">
-                        {formatCompactCurrencyEs(mf.value, "USD")}
+                        {formatCompactCurrencyEs(mf.value, currency)}
                       </td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums text-zinc-300 whitespace-nowrap">
                         {formatPercentEs(mf.pctHeld, 2)}

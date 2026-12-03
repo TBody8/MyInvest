@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import { Percent } from "lucide-react";
+import { ArrowLeftRight, Percent } from "lucide-react";
+import type { ComparableMetricKey } from "./MetricCompareModal";
 import {
   Area,
   AreaChart,
@@ -33,6 +34,7 @@ type ViewMode = "overview" | "detail";
 interface MarginsChartProps {
   history: FundamentalHistoryPoint[];
   medians: HistoricalMedians;
+  onCompare?: (metricKey: ComparableMetricKey, label: string, unit: "currency" | "percent" | "multiple") => void;
 }
 
 const METRICS: { id: MarginMetric; label: string; desc: string }[] = [
@@ -51,7 +53,7 @@ const HIGHLIGHT_METRICS: { id: MarginMetric; label: string }[] = [
   { id: "roic", label: "ROIC" },
 ];
 
-export default function MarginsChart({ history, medians }: MarginsChartProps) {
+export default function MarginsChart({ history, medians, onCompare }: MarginsChartProps) {
   const [mode, setMode] = useState<ViewMode>("overview");
   const [selectedMetric, setSelectedMetric] =
     useState<MarginMetric>("operatingMargin");
@@ -116,18 +118,31 @@ export default function MarginsChart({ history, medians }: MarginsChartProps) {
       className="rounded-xl border border-white/[0.07] bg-[#0e131f]/70 p-4 sm:p-5 space-y-4 font-sans"
     >
       {/* Cabecera con conmutador de vista */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2 min-w-0">
-          <Percent className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
-          <h2 className="text-sm font-semibold text-white truncate">
-            Rentabilidad y márgenes
-          </h2>
+      <div className="space-y-3 pb-3 border-b border-white/[0.06]">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Percent className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+            <h2 className="text-sm font-semibold text-white">
+              Rentabilidad y márgenes
+            </h2>
+          </div>
+
+          {onCompare && (
+            <button
+              type="button"
+              onClick={() => onCompare(selectedMetric, selectedMeta.label, "percent")}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-white/[0.1] bg-white/[0.04] text-zinc-200 hover:bg-white/[0.08] hover:text-white transition-colors shrink-0"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+              <span>Comparar</span>
+            </button>
+          )}
         </div>
 
         <div
           role="tablist"
           aria-label="Vista de rentabilidad"
-          className="inline-flex items-center gap-1 self-start sm:self-auto"
+          className="flex flex-wrap items-center gap-1.5"
         >
           <button
             type="button"

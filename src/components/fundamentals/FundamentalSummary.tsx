@@ -4,15 +4,17 @@ import { ArrowUpRight } from "lucide-react";
 import type {
   CompanyProfile,
   FundamentalHistoryPoint,
+  FundamentalPeriodType,
   FundamentalSubmenuTab,
   ValuationSummary,
 } from "@/types/fundamentals";
-import { formatMultipleEs, formatPercentEs } from "@/lib/fundamentalFormat";
+import { formatMultipleEs, formatPercentEs, isSameCurrency } from "@/lib/fundamentalFormat";
 
 interface FundamentalSummaryProps {
   history: FundamentalHistoryPoint[];
   profile?: CompanyProfile | null;
   valuation?: ValuationSummary | null;
+  periodType?: FundamentalPeriodType;
   onNavigate: (tab: FundamentalSubmenuTab) => void;
 }
 
@@ -30,6 +32,7 @@ export default function FundamentalSummary({
   history,
   profile,
   valuation,
+  periodType = "annual",
   onNavigate,
 }: FundamentalSummaryProps) {
   const latest = history.at(-1);
@@ -50,7 +53,11 @@ export default function FundamentalSummary({
       ? (latest.operatingCashFlow / latest.netIncome) * 100
       : null;
 
+  const sameCurrency = isSameCurrency(profile?.currency, profile?.financialCurrency);
+
   const fcfYield =
+    periodType !== "quarterly" &&
+    sameCurrency &&
     latest.freeCashFlow != null &&
     profile?.marketCap != null &&
     profile.marketCap > 0

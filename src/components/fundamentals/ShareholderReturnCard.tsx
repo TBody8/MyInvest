@@ -2,15 +2,18 @@
 
 import { useMemo } from "react";
 import { Coins } from "lucide-react";
-import type { FundamentalHistoryPoint } from "@/types/fundamentals";
+import type { FundamentalHistoryPoint, FundamentalPeriodType } from "@/types/fundamentals";
 import {
   formatCompactCurrencyEs,
   formatPercentEs,
+  isSameCurrency,
 } from "@/lib/fundamentalFormat";
 
 interface ShareholderReturnCardProps {
   history: FundamentalHistoryPoint[];
   currency: string;
+  marketCurrency?: string | null;
+  periodType?: FundamentalPeriodType;
   dividendYield?: number | null;
   marketCap?: number | null;
 }
@@ -18,6 +21,8 @@ interface ShareholderReturnCardProps {
 export default function ShareholderReturnCard({
   history,
   currency,
+  marketCurrency,
+  periodType = "annual",
   dividendYield,
   marketCap,
 }: ShareholderReturnCardProps) {
@@ -42,15 +47,18 @@ export default function ShareholderReturnCard({
     const validMarketCap =
       marketCap != null && Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null;
 
+    const sameCurrency = isSameCurrency(marketCurrency, currency);
+    const canComputeFlowYield = periodType !== "quarterly" && sameCurrency;
+
     const divYield =
       dividendYield != null && Number.isFinite(dividendYield)
         ? dividendYield
-        : dividendsPaid != null && validMarketCap != null
+        : canComputeFlowYield && dividendsPaid != null && validMarketCap != null
           ? (dividendsPaid / validMarketCap) * 100
           : null;
 
     const buybackYield =
-      repurchases != null && validMarketCap != null
+      canComputeFlowYield && repurchases != null && validMarketCap != null
         ? (repurchases / validMarketCap) * 100
         : null;
 
@@ -86,7 +94,7 @@ export default function ShareholderReturnCard({
       shareRange:
         firstShares && lastShares ? `${firstShares.period} → ${lastShares.period}` : null,
     };
-  }, [history, dividendYield, marketCap]);
+  }, [history, dividendYield, marketCap, currency, marketCurrency, periodType]);
 
   if (!metrics) return null;
 

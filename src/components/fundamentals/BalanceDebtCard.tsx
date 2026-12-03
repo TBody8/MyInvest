@@ -7,6 +7,7 @@ import {
 } from "@/lib/fundamentalFormat";
 import type {
   FundamentalHistoryPoint,
+  FundamentalPeriodType,
   HistoricalMedians,
 } from "@/types/fundamentals";
 
@@ -14,12 +15,14 @@ interface BalanceDebtCardProps {
   history: FundamentalHistoryPoint[];
   medians: HistoricalMedians;
   currency: string;
+  periodType?: FundamentalPeriodType;
 }
 
 export default function BalanceDebtCard({
   history,
   medians,
   currency,
+  periodType = "annual",
 }: BalanceDebtCardProps) {
   const latest = history.length > 0 ? history[history.length - 1] : null;
 
@@ -136,9 +139,11 @@ export default function BalanceDebtCard({
               : "—"}
           </span>
           <span className="mt-0.5 block text-[11px] text-zinc-400">
-            {medians.netDebtToEbitda != null
-              ? `Mediana: ${formatMultipleEs(medians.netDebtToEbitda, 2)}`
-              : "Interpretar según ciclo"}
+            {periodType === "quarterly" && netDebtToEbitda == null
+              ? "Ver en Anual / TTM"
+              : medians.netDebtToEbitda != null
+                ? `Mediana: ${formatMultipleEs(medians.netDebtToEbitda, 2)}`
+                : "Interpretar según ciclo"}
           </span>
         </div>
 

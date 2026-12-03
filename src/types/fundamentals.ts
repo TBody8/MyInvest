@@ -169,3 +169,54 @@ export interface MarketRisk {
   retrievedAt: string;
   source: string;
 }
+
+export interface AnalystConsensusPoint {
+  date: string;
+  price: number;
+  targetPrice: number | null;
+}
+
+export interface AnalystConsensusData {
+  ticker: string;
+  symbol: string;
+  currency: string;
+  currentPrice: number | null;
+  targetMeanPrice: number | null;
+  targetHighPrice: number | null;
+  targetLowPrice: number | null;
+  upsidePct: number | null;
+  numberOfAnalysts: number | null;
+  consensusScore: number | null;
+  consensusLabel: string;
+  recommendationKey: string;
+  distribution: {
+    strongBuy: number;
+    buy: number;
+    hold: number;
+    sell: number;
+    strongSell: number;
+  };
+  distributionTotal: number;
+  series: AnalystConsensusPoint[];
+  targetHistoryMethodology: string;
+  hasHistoricalTargets: boolean;
+  updatedAt: string;
+  retrievedAt: string;
+  source: string;
+}
+
+export interface IndustryPeerRow {
+  ticker: string;
+  name: string;
+  date: string;
+  currency: string;
+  consensusScore?: number | null;
+  analystCount?: number | null;
+  upsidePct?: number | null;
+  peg1Y?: number | null;
+  forwardPE?: number | null;
+  valuationTag?: string | null;
+  roe?: number | null;
+  operatingMargin?: number | null;
+  ocfToNetIncome?: number | null;
+}

@@ -23,6 +23,8 @@ import InvestmentThesis from "./InvestmentThesis";
 import TechnicalEntryCard from "./TechnicalEntryCard";
 import ShareholderReturnCard from "./ShareholderReturnCard";
 import EtfFundamentalsView from "./EtfFundamentalsView";
+import AnalystConsensusCard from "./AnalystConsensusCard";
+import MetricCompareModal, { type ComparableMetricKey } from "./MetricCompareModal";
 import FundamentalAnalyst, {
   type FundamentalAnalystHandle,
 } from "./FundamentalAnalyst";
@@ -70,6 +72,11 @@ export default function FundamentalsView({
   const [periodType, setPeriodType] = useState<FundamentalPeriodType>("annual");
   const [activeTab, setActiveTab] = useState<FundamentalSubmenuTab>("summary");
   const [isTechnicalDrawerOpen, setIsTechnicalDrawerOpen] = useState(false);
+  const [compareConfig, setCompareConfig] = useState<{
+    metricKey: ComparableMetricKey;
+    label: string;
+    unit: "currency" | "percent" | "multiple";
+  } | null>(null);
   const [stableProfile, setStableProfile] = useState<CompanyProfile | null>(
     null
   );
@@ -517,6 +524,7 @@ export default function FundamentalsView({
                   history={data.history}
                   profile={activeProfile}
                   valuation={valuation.data?.valuation || data.valuation}
+                  periodType={periodType}
                   onNavigate={setActiveTab}
                 />
                 <MarketRiskCard ticker={selectedTicker} />
@@ -532,10 +540,10 @@ export default function FundamentalsView({
                   </div>
                   <div className="divide-y divide-white/[0.07]">
                     <LazyDisclosure label="Noticias recientes">
-                      <CompanyNews ticker={selectedTicker} />
+                      <CompanyNews ticker={selectedTicker} currency={activeProfile.currency} />
                     </LazyDisclosure>
                     <LazyDisclosure label="Fondos e instituciones">
-                      <InstitutionalOwnership ticker={selectedTicker} />
+                      <InstitutionalOwnership ticker={selectedTicker} currency={activeProfile.currency} />
                     </LazyDisclosure>
                     <LazyDisclosure label="Operaciones de altos cargos e insiders">
                       <InsiderTradingChart ticker={selectedTicker} />
@@ -573,10 +581,22 @@ export default function FundamentalsView({
                     periodType === "ttm" ? [] : estimates.data?.forecasts || []
                   }
                   currency={activeProfile.financialCurrency || "N/D"}
+                  onCompare={(metricKey, label, unit) =>
+                    setCompareConfig({ metricKey, label, unit })
+                  }
                 />
-                <MarginsChart history={data.history} medians={data.medians} />
+                <MarginsChart
+                  history={data.history}
+                  medians={data.medians}
+                  onCompare={(metricKey, label, unit) =>
+                    setCompareConfig({ metricKey, label, unit })
+                  }
+                />
                 <LazyDisclosure label="Empresa frente a su industria" framed>
-                  <IndustryComparison ticker={selectedTicker} />
+                  <IndustryComparison
+                    ticker={selectedTicker}
+                    onSelectTicker={selectCompany}
+                  />
                 </LazyDisclosure>
               </div>
             )}
@@ -590,12 +610,16 @@ export default function FundamentalsView({
                   history={data.history}
                   medians={data.medians}
                   currency={activeProfile.financialCurrency || "N/D"}
+                  marketCurrency={activeProfile.currency}
+                  periodType={periodType}
                   marketCap={activeProfile.marketCap}
                   enterpriseValue={activeProfile.enterpriseValue}
                 />
                 <ShareholderReturnCard
                   history={data.history}
                   currency={activeProfile.financialCurrency || "N/D"}
+                  marketCurrency={activeProfile.currency}
+                  periodType={periodType}
                   dividendYield={valuation.data?.valuation?.dividendYield ?? data.valuation?.dividendYield}
                   marketCap={activeProfile.marketCap}
                 />
@@ -603,6 +627,7 @@ export default function FundamentalsView({
                   history={data.history}
                   medians={data.medians}
                   currency={activeProfile.financialCurrency || "N/D"}
+                  periodType={periodType}
                 />
               </div>
             )}
@@ -641,6 +666,7 @@ export default function FundamentalsView({
                       currentPrice={activeProfile.currentPrice}
                       currency={activeProfile.currency}
                     />
+                    <AnalystConsensusCard ticker={selectedTicker} />
                     <TechnicalEntryCard
                       ticker={selectedTicker}
                       currency={activeProfile.currency}
@@ -667,6 +693,21 @@ export default function FundamentalsView({
           }}
           onNavigateTab={setActiveTab}
           onStateChange={handleAnalystStateChange}
+        />
+      )}
+
+      {/* Modal comparador de métricas entre dos empresas (Captura 7) */}
+      {selectedTicker && data && compareConfig && (
+        <MetricCompareModal
+          open
+          onClose={() => setCompareConfig(null)}
+          baseTicker={selectedTicker}
+          baseHistory={data.history}
+          periodType={periodType}
+          metricKey={compareConfig.metricKey}
+          metricLabel={compareConfig.label}
+          unitKind={compareConfig.unit}
+          currency={activeProfile?.financialCurrency || activeProfile?.currency || "USD"}
         />
       )}
 

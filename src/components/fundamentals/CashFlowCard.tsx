@@ -7,9 +7,11 @@ import {
   formatMultipleEs,
   formatPercentEs,
   formatPriceEs,
+  isSameCurrency,
 } from "@/lib/fundamentalFormat";
 import type {
   FundamentalHistoryPoint,
+  FundamentalPeriodType,
   HistoricalMedians,
 } from "@/types/fundamentals";
 import CapexChart from "./CapexChart";
@@ -18,6 +20,8 @@ interface CashFlowCardProps {
   history: FundamentalHistoryPoint[];
   medians: HistoricalMedians;
   currency: string;
+  marketCurrency?: string | null;
+  periodType?: FundamentalPeriodType;
   marketCap?: number | null;
   enterpriseValue?: number | null;
 }
@@ -26,6 +30,8 @@ export default function CashFlowCard({
   history,
   medians,
   currency,
+  marketCurrency,
+  periodType = "annual",
   marketCap,
   enterpriseValue,
 }: CashFlowCardProps) {
@@ -40,13 +46,16 @@ export default function CashFlowCard({
   const capexCov = latest?.capexCoverage ?? null;
   const fcfPerShare = latest?.fcfPerShare ?? null;
 
+  const sameCurrency = isSameCurrency(marketCurrency, currency);
+  const canComputeAnnualYield = periodType !== "quarterly" && sameCurrency;
+
   const fcfYield =
-    fcf != null && marketCap != null && marketCap > 0
+    canComputeAnnualYield && fcf != null && marketCap != null && marketCap > 0
       ? (fcf / marketCap) * 100
       : null;
 
   const fcfToEv =
-    fcf != null && enterpriseValue != null && enterpriseValue > 0
+    canComputeAnnualYield && fcf != null && enterpriseValue != null && enterpriseValue > 0
       ? (fcf / enterpriseValue) * 100
       : null;
 

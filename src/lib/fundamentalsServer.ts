@@ -20,7 +20,7 @@ export async function loadFundamentals(ticker: string, period: FundamentalPeriod
   const pick = (payload: Payload): CompanyFundamentalsData => bundled
     ? (payload as Record<string, CompanyFundamentalsData>)[period] : payload as CompanyFundamentalsData;
   const versioned = (data: CompanyFundamentalsData) => ({ ...data, contentVersion: fundamentalsVersion(data) });
-  const key = `v9:${symbol}:${requestPeriod}:${section}`;
+  const key = `v13:${symbol}:${requestPeriod}:${section}`;
   const load = () => refreshFundamentalsCache(key, async () => {
     const { stdout } = await execAsync("python", [
       path.join(process.cwd(), "src/lib/get_company_fundamentals.py"), symbol, requestPeriod, section,

@@ -45,7 +45,7 @@ export default function Header({
     : "--:--";
 
   return (
-    <header className="sticky top-0 z-30 w-full bg-[#080b11]/90 backdrop-blur-md border-b border-white/[0.06] px-3.5 py-2.5 sm:px-6">
+    <header className="sticky top-0 z-30 w-full bg-[#080b11]/82 backdrop-blur-md border-b border-white/[0.07] px-3.5 py-2.5 sm:px-6">
       <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-x-2.5 gap-y-2">
         {/* Fila superior izquierda: Título + Selector de Carteras + Hora */}
         <div className="order-1 flex items-center gap-2 sm:gap-3 min-w-0">
