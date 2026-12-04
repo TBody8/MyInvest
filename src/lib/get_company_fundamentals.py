@@ -123,7 +123,7 @@ def get_company_fundamentals(raw_ticker, period_type='annual', section='full', s
         valuation.update(dividendYield=div_yield_pct,
                          recommendationKey=(info.get('recommendationKey') or 'N/D').upper(),
                          numberOfAnalystOpinions=info.get('numberOfAnalystOpinions'))
-        historical_multiples = historical_valuation_measures(optional(lambda: t.get_valuation_measures())) if section in ('full', 'valuation') else []
+        historical_multiples = historical_valuation_measures(optional(lambda: t.get_valuation_measures()), ticker=t, info=info) if section in ('full', 'valuation') else []
         quote_type = (info.get('quoteType') or '').upper() or None
         etf_profile = None
         if quote_type == 'ETF':

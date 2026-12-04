@@ -18,7 +18,13 @@ class SectionsTests(unittest.TestCase):
         for filename in ['get_company_fundamentals.py', 'fundamental_math.py',
                           'valuation_measures.py', 'get_company_news.py', 'get_industry_comparison.py', 'marketSymbols.json', 'market_risk.py']:
             self.assertTrue((root / 'src' / 'lib' / filename).is_file())
-            self.assertIn(f'COPY src/lib/{filename} ./src/lib/{filename}', docker)
+            if filename.endswith('.py'):
+                self.assertTrue(
+                    f'COPY src/lib/{filename} ./src/lib/{filename}' in docker
+                    or 'COPY src/lib/*.py ./src/lib/' in docker,
+                )
+            else:
+                self.assertIn(f'COPY src/lib/{filename} ./src/lib/{filename}', docker)
 
     def test_core_does_not_wait_for_estimates_or_historical_valuations(self):
         requested = []
