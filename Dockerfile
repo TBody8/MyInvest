@@ -79,19 +79,9 @@ COPY prisma/portfolio.db ./prisma/portfolio.db
 # Ensure SQLite database and directory are writable at runtime
 RUN chmod -R 777 /app/prisma
 
-# Copy Python calculation scripts executed via child_process at runtime
-COPY src/lib/get_company_fundamentals.py ./src/lib/get_company_fundamentals.py
-COPY src/lib/fundamental_math.py ./src/lib/fundamental_math.py
-COPY src/lib/market_risk.py ./src/lib/market_risk.py
-COPY src/lib/valuation_measures.py ./src/lib/valuation_measures.py
+# Copy all Python calculation scripts and symbol map executed via child_process at runtime
+COPY src/lib/*.py ./src/lib/
 COPY src/lib/marketSymbols.json ./src/lib/marketSymbols.json
-COPY src/lib/get_company_news.py ./src/lib/get_company_news.py
-COPY src/lib/get_industry_comparison.py ./src/lib/get_industry_comparison.py
-COPY src/lib/get_insider_transactions.py ./src/lib/get_insider_transactions.py
-COPY src/lib/insider_data.py ./src/lib/insider_data.py
-COPY src/lib/get_congress_trades.py ./src/lib/get_congress_trades.py
-COPY src/lib/congress_snapshot.py ./src/lib/congress_snapshot.py
-COPY src/lib/congress_data.py ./src/lib/congress_data.py
 
 # Copy CSV statement file needed at runtime
 COPY trading-account-statement_2026-06-10_2026-11-03_en_129c4e.csv ./trading-account-statement_2026-06-10_2026-11-03_en_129c4e.csv
