@@ -9,6 +9,7 @@ import {
   HistogramSeries,
   LineSeries,
   LineStyle,
+  TrackingModeExitMode,
   createChart,
   type IChartApi,
   type ISeriesApi,
@@ -260,6 +261,9 @@ export default function InteractiveTradingViewChart({
       kineticScroll: {
         touch: true,
         mouse: true,
+      },
+      trackingMode: {
+        exitMode: TrackingModeExitMode.OnTouchEnd,
       },
       localization: {
         locale: "es-ES",

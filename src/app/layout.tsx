@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import Providers from "@/components/Providers";
 import PwaRegister from "@/components/PwaRegister";
+import ChartTouchDismiss from "@/components/ChartTouchDismiss";
 
 export const metadata: Metadata = {
   title: "Mis Inversiones | Trading 212",
@@ -35,6 +36,7 @@ export default function RootLayout({
       <body className="min-h-screen bg-[#080b11] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200 overflow-x-clip" suppressHydrationWarning>
         <Providers>
           <PwaRegister />
+          <ChartTouchDismiss />
           {children}
         </Providers>
       </body>
