@@ -20,6 +20,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Users,
   X,
 } from "lucide-react";
@@ -169,17 +170,23 @@ function Statement({
 
       {visibleChips.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5" aria-label="Cifras verificadas">
-          {visibleChips.map((f) => (
-            <span
-              key={f.id}
-              className="inline-flex items-baseline gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[11px] max-w-full"
-            >
-              <span className="font-sans text-zinc-400 truncate max-w-[160px]">{f.label}</span>
-              <span className="font-mono tabular-nums text-zinc-100 font-medium shrink-0">
-                {formatEvidenceValue(f)}
+          {visibleChips.map((f) => {
+            const valText = formatEvidenceValue(f);
+            return (
+              <span
+                key={f.id}
+                title={`${f.label}: ${valText}`}
+                className="inline-flex items-baseline gap-1.5 rounded-md border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[11px] max-w-full min-w-0 overflow-hidden"
+              >
+                <span className="font-sans text-zinc-400 truncate max-w-[150px] shrink-0">
+                  {f.label}
+                </span>
+                <span className="font-mono tabular-nums text-zinc-100 font-medium truncate min-w-0">
+                  {valText}
+                </span>
               </span>
-            </span>
-          ))}
+            );
+          })}
           {extraCount > 0 && (
             <span className="inline-flex items-center rounded-md border border-white/[0.07] bg-white/[0.02] px-2 py-0.5 text-[11px] font-mono tabular-nums text-zinc-400">
               +{extraCount} más
@@ -357,7 +364,17 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
   const key = conversationKey(ticker, period);
   const subscribe = useCallback((listener: () => void) => subscribeConversation(key, listener), [key]);
   const read = useCallback(() => getConversation(key), [key]);
-  const { responses, question, error, notice, busy, pending, readOnly } = useSyncExternalStore(
+  const {
+    responses,
+    question,
+    pendingQuestion,
+    lastFailedQuestion,
+    error,
+    notice,
+    busy,
+    pending,
+    readOnly,
+  } = useSyncExternalStore(
     subscribe,
     read,
     () => EMPTY_CONVERSATION,
@@ -396,12 +413,19 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
   }, [open]);
 
   useEffect(() => {
-    if (open) end.current?.scrollIntoView({ block: "nearest" });
-  }, [responses, busy, open]);
+    if (open) {
+      end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+  }, [responses, pendingQuestion, lastFailedQuestion, busy, error, open]);
 
   const send = useCallback(
-    async (action: AnalysisAction, thesis?: SavedThesis, quizSubmission?: QuizSubmission) => {
-      await sendConversation(ticker, period, action, thesis, quizSubmission);
+    async (
+      action: AnalysisAction,
+      thesis?: SavedThesis,
+      quizSubmission?: QuizSubmission,
+      overrideQuestion?: string,
+    ) => {
+      await sendConversation(ticker, period, action, thesis, quizSubmission, overrideQuestion);
     },
     [ticker, period],
   );
@@ -499,62 +523,68 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
       className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full sm:w-[560px] max-w-full border-l border-white/[0.08] bg-[#0b101b] text-zinc-100 p-0 backdrop:bg-black/65 font-sans"
     >
       <div className="flex flex-col h-full min-h-0">
-        <header className="shrink-0 border-b border-white/[0.07] px-4 py-3.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 id={titleId} className="flex items-center gap-2 text-sm font-semibold text-white">
+        <header className="shrink-0 border-b border-white/[0.07] px-3.5 py-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <Sparkles aria-hidden="true" className="w-4 h-4 text-violet-300 shrink-0" />
-              <span>
-                Segunda lectura · <span className="font-mono tabular-nums text-sky-300">{ticker}</span>
+              <h2 id={titleId} className="text-sm font-semibold text-white truncate">
+                Analista · <span className="font-mono tabular-nums text-sky-300">{ticker}</span>
+              </h2>
+              <span className="px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.07] text-[10px] font-mono text-zinc-300 shrink-0">
+                {periodLabels[period]}
               </span>
-            </h2>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Cerrar análisis de IA"
-              className={`grid place-items-center w-9 h-9 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors ${focusRing}`}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+              {last?.thesisIncluded && (
+                <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/25 text-[10px] font-mono text-sky-300 shrink-0">
+                  Con tesis
+                </span>
+              )}
+            </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
-            <span>
-              {periodLabels[period]} ·{" "}
-              {last?.thesisIncluded ? "Incluye tesis autorizada" : "Lectura independiente, sin tesis"}
-            </span>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={requestRestart}
+                title="Nueva lectura independiente"
+                aria-label="Nueva lectura"
+                className={`grid place-items-center w-8 h-8 rounded-lg text-violet-200 hover:text-white hover:bg-white/[0.06] disabled:opacity-40 transition-colors ${focusRing}`}
+              >
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
               {last && (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => setPendingConfirm({ kind: "delete" })}
-                  className={`text-zinc-400 hover:text-zinc-200 disabled:opacity-40 rounded transition-colors ${focusRing}`}
+                  title="Borrar conversación"
+                  aria-label="Borrar conversación"
+                  className={`grid place-items-center w-8 h-8 rounded-lg text-zinc-400 hover:text-rose-300 hover:bg-white/[0.06] disabled:opacity-40 transition-colors ${focusRing}`}
                 >
-                  Borrar conversación
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               )}
               <button
                 type="button"
-                disabled={busy}
-                onClick={requestRestart}
-                className={`inline-flex items-center gap-1.5 text-violet-200 hover:text-violet-100 disabled:opacity-40 rounded transition-colors ${focusRing}`}
+                onClick={() => setOpen(false)}
+                title="Cerrar"
+                aria-label="Cerrar análisis de IA"
+                className={`grid place-items-center w-8 h-8 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition-colors ${focusRing}`}
               >
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Nueva lectura</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
           {last && !readOnly && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 disabled={busy || loadingThesis}
                 onClick={() => void requestReviewThesis()}
-                className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] px-2.5 py-1.5 text-xs font-medium text-zinc-100 disabled:opacity-40 transition-colors ${focusRing}`}
+                className={`inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.04] hover:bg-white/[0.08] px-2 py-1 text-[11px] font-medium text-zinc-100 whitespace-nowrap shrink-0 disabled:opacity-40 transition-colors ${focusRing}`}
               >
-                <BookCheck className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
-                <span>{loadingThesis ? "Cargando tesis…" : "Contrastar tesis"}</span>
+                <BookCheck className="w-3 h-3 text-sky-300 shrink-0" aria-hidden="true" />
+                <span>{loadingThesis ? "Cargando…" : "Tesis"}</span>
               </button>
               <button
                 type="button"
@@ -564,9 +594,9 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                   setMissingThesis(false);
                   void send("debate");
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/25 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1.5 text-xs font-medium text-emerald-200 disabled:opacity-40 transition-colors ${focusRing}`}
+                className={`inline-flex items-center gap-1 rounded-md border border-emerald-400/25 bg-emerald-500/10 hover:bg-emerald-500/20 px-2 py-1 text-[11px] font-medium text-emerald-200 whitespace-nowrap shrink-0 disabled:opacity-40 transition-colors ${focusRing}`}
               >
-                <Scale className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+                <Scale className="w-3 h-3 text-emerald-300 shrink-0" aria-hidden="true" />
                 <span>Bull vs. Bear</span>
               </button>
               <button
@@ -577,9 +607,9 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                   setMissingThesis(false);
                   void send("committee");
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg border border-violet-400/25 bg-violet-500/10 hover:bg-violet-500/20 px-2.5 py-1.5 text-xs font-medium text-violet-200 disabled:opacity-40 transition-colors ${focusRing}`}
+                className={`inline-flex items-center gap-1 rounded-md border border-violet-400/25 bg-violet-500/10 hover:bg-violet-500/20 px-2 py-1 text-[11px] font-medium text-violet-200 whitespace-nowrap shrink-0 disabled:opacity-40 transition-colors ${focusRing}`}
               >
-                <Users className="w-3.5 h-3.5 text-violet-300 shrink-0" aria-hidden="true" />
+                <Users className="w-3 h-3 text-violet-300 shrink-0" aria-hidden="true" />
                 <span>Comité</span>
               </button>
               <button
@@ -590,10 +620,10 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                   setMissingThesis(false);
                   void send("quiz");
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg border border-sky-400/25 bg-sky-500/10 hover:bg-sky-500/20 px-2.5 py-1.5 text-xs font-medium text-sky-200 disabled:opacity-40 transition-colors ${focusRing}`}
+                className={`inline-flex items-center gap-1 rounded-md border border-sky-400/25 bg-sky-500/10 hover:bg-sky-500/20 px-2 py-1 text-[11px] font-medium text-sky-200 whitespace-nowrap shrink-0 disabled:opacity-40 transition-colors ${focusRing}`}
               >
-                <HelpCircle className="w-3.5 h-3.5 text-sky-300 shrink-0" aria-hidden="true" />
-                <span>Ponme a prueba</span>
+                <HelpCircle className="w-3 h-3 text-sky-300 shrink-0" aria-hidden="true" />
+                <span>Test</span>
               </button>
             </div>
           )}
@@ -601,33 +631,24 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
           {stale && (
             <div
               role="status"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/20 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/20 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200"
             >
-              <span>
-                Los datos financieros de la web han cambiado respecto a esta lectura. Genera una
-                nueva lectura para sincronizarlos.
-              </span>
+              <span>Datos actualizados en la web. Genera nueva lectura para sincronizar.</span>
               {onRefreshData && (
                 <button
                   type="button"
                   onClick={onRefreshData}
                   className={`underline text-amber-100 hover:text-white rounded ${focusRing}`}
                 >
-                  Actualizar datos
+                  Actualizar
                 </button>
               )}
             </div>
           )}
 
-          {last && (
-            <p className="text-[11px] text-zinc-400">
-              Conversación guardada para esta acción y período. Abrirla de nuevo no consulta a la IA.
-            </p>
-          )}
           {readOnly && (
             <p role="status" className="text-[11px] text-amber-200">
-              Conversación guardada en modo lectura: la sesión ya no admite nuevas consultas. No se
-              recalculará sin que pulses «Nueva lectura».
+              Sesión en modo lectura. Pulsa ↻ para iniciar una nueva lectura.
             </p>
           )}
           {(notice || last?.persistenceNotice) && (
@@ -678,12 +699,14 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                 className="space-y-4 border-b border-white/[0.06] pb-5 last:border-b-0"
               >
                 {response.turn.question && (
-                  <p className="ml-6 rounded-xl border border-sky-400/20 bg-sky-400/5 p-3 text-xs whitespace-pre-wrap break-words text-zinc-100">
-                    <span className="block text-[11px] font-medium text-sky-300 mb-1">
-                      Tu pregunta
-                    </span>
-                    {response.turn.question}
-                  </p>
+                  <div className="flex justify-end">
+                    <div className="max-w-[88%] rounded-2xl rounded-br-sm border border-violet-400/25 bg-violet-500/15 px-3.5 py-2.5 text-xs whitespace-pre-wrap break-words text-zinc-100">
+                      <span className="block text-[10px] font-mono uppercase tracking-wider text-violet-300 mb-1">
+                        Tú
+                      </span>
+                      {response.turn.question}
+                    </div>
+                  </div>
                 )}
 
                 {action === "grade_quiz" && response.turn.quizSubmission && (
@@ -707,50 +730,83 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                   </details>
                 )}
 
-                <div className="flex items-center gap-2 text-[11px] font-medium text-sky-300">
-                  <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
-                  <span>{turnTitle}</span>
-                </div>
+                {action === "chat" ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-sky-300">
+                      <Sparkles aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                      <span>Analista IA</span>
+                    </div>
 
-                <div className="rounded-lg border border-white/[0.07] bg-[#0e131f]/60 p-3.5">
-                  <Statement
-                    statement={response.turn.answer.summary}
-                    facts={response.snapshot.facts}
-                    hideEvidence={isQuizTurn}
-                  />
-                </div>
-
-                {isQuizTurn && quizQuestions.length > 0 ? (
-                  <QuizForm
-                    questions={quizQuestions}
-                    disabled={busy || readOnly}
-                    alreadyGraded={quizAlreadyGraded}
-                    focusRing={focusRing}
-                    onSubmit={(submission) => {
-                      setPendingConfirm(null);
-                      setMissingThesis(false);
-                      void send("grade_quiz", undefined, submission);
-                    }}
-                  />
-                ) : (
-                  visibleSections.map((section) => {
-                    const accent = sectionAccent[section.key];
-                    return (
-                      <section
-                        key={section.key}
-                        className={`space-y-2.5 pl-3 border-l-2 ${accent?.border || "border-white/[0.12]"}`}
-                      >
-                        <h3 className={`text-xs font-semibold ${accent?.title || "text-zinc-200"}`}>
-                          {headings[section.key]}
-                        </h3>
-                        <div className="space-y-3.5">
+                    <div className="rounded-2xl rounded-bl-sm border border-white/[0.08] bg-[#0e131f]/80 p-3.5 space-y-3.5">
+                      <Statement
+                        statement={response.turn.answer.summary}
+                        facts={response.snapshot.facts}
+                      />
+                      {visibleSections.map((section) => (
+                        <div
+                          key={section.key}
+                          className="space-y-3 pt-3 border-t border-white/[0.06]"
+                        >
+                          {section.key !== "respuesta" && (
+                            <h3 className="text-[11px] font-semibold text-amber-300">
+                              {headings[section.key]}
+                            </h3>
+                          )}
                           {section.items.map((item, i) => (
                             <Statement key={i} statement={item} facts={response.snapshot.facts} />
                           ))}
                         </div>
-                      </section>
-                    );
-                  })
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2 text-[11px] font-medium text-sky-300">
+                      <ShieldCheck aria-hidden="true" className="w-3.5 h-3.5 shrink-0" />
+                      <span>{turnTitle}</span>
+                    </div>
+
+                    <div className="rounded-lg border border-white/[0.07] bg-[#0e131f]/60 p-3.5">
+                      <Statement
+                        statement={response.turn.answer.summary}
+                        facts={response.snapshot.facts}
+                        hideEvidence={isQuizTurn}
+                      />
+                    </div>
+
+                    {isQuizTurn && quizQuestions.length > 0 ? (
+                      <QuizForm
+                        questions={quizQuestions}
+                        disabled={busy || readOnly}
+                        alreadyGraded={quizAlreadyGraded}
+                        focusRing={focusRing}
+                        onSubmit={(submission) => {
+                          setPendingConfirm(null);
+                          setMissingThesis(false);
+                          void send("grade_quiz", undefined, submission);
+                        }}
+                      />
+                    ) : (
+                      visibleSections.map((section) => {
+                        const accent = sectionAccent[section.key];
+                        return (
+                          <section
+                            key={section.key}
+                            className={`space-y-2.5 pl-3 border-l-2 ${accent?.border || "border-white/[0.12]"}`}
+                          >
+                            <h3 className={`text-xs font-semibold ${accent?.title || "text-zinc-200"}`}>
+                              {headings[section.key]}
+                            </h3>
+                            <div className="space-y-3.5">
+                              {section.items.map((item, i) => (
+                                <Statement key={i} statement={item} facts={response.snapshot.facts} />
+                              ))}
+                            </div>
+                          </section>
+                        );
+                      })
+                    )}
+                  </>
                 )}
 
                 {limitsSection && (
@@ -768,6 +824,30 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
               </article>
             );
           })}
+
+          {/* Burbuja optimista inmediata mientras la IA genera la respuesta */}
+          {pendingQuestion && (
+            <div className="flex justify-end">
+              <div className="max-w-[88%] rounded-2xl rounded-br-sm border border-violet-400/25 bg-violet-500/15 px-3.5 py-2.5 text-xs whitespace-pre-wrap break-words text-zinc-100">
+                <span className="block text-[10px] font-mono uppercase tracking-wider text-violet-300 mb-1">
+                  Tú
+                </span>
+                {pendingQuestion}
+              </div>
+            </div>
+          )}
+
+          {/* Si la última pregunta falló, mantenerla visible para no perder el contexto */}
+          {!pendingQuestion && lastFailedQuestion && error && (
+            <div className="flex justify-end">
+              <div className="max-w-[88%] rounded-2xl rounded-br-sm border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-xs whitespace-pre-wrap break-words text-zinc-100">
+                <span className="block text-[10px] font-mono uppercase tracking-wider text-amber-300 mb-1">
+                  Tú · sin respuesta
+                </span>
+                {lastFailedQuestion}
+              </div>
+            </div>
+          )}
 
           {busy && !responses.length && (
             <div role="status" className="space-y-3">
@@ -830,6 +910,15 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                     Reintentar análisis
                   </button>
                 )}
+                {last && !busy && lastFailedQuestion && !readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => void send("chat", undefined, undefined, lastFailedQuestion)}
+                    className={`rounded-lg border border-amber-300/35 bg-amber-400/15 px-2.5 py-1 text-xs font-medium text-amber-100 hover:bg-amber-400/25 transition-colors ${focusRing}`}
+                  >
+                    Reintentar pregunta
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -883,7 +972,7 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
           <div ref={end} />
         </div>
 
-        <footer className="shrink-0 border-t border-white/[0.07] bg-[#0b101b] px-4 pt-3 pb-[max(18px,env(safe-area-inset-bottom))] space-y-2.5">
+        <footer className="shrink-0 border-t border-white/[0.07] bg-[#0b101b] px-3 pt-2 pb-[max(14px,env(safe-area-inset-bottom))] space-y-1.5">
           {pendingConfirm && (
             <div
               role="alertdialog"
@@ -937,20 +1026,6 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              disabled={!last || busy || readOnly || loadingThesis}
-              onClick={() => void requestReviewThesis()}
-              className={`text-xs text-violet-200 hover:text-violet-100 hover:underline disabled:opacity-40 rounded transition-colors ${focusRing}`}
-            >
-              {loadingThesis ? "Cargando tu tesis…" : "Contrastar con mi tesis guardada…"}
-            </button>
-            <span className="hidden sm:inline text-[11px] text-zinc-400">
-              Ctrl+Enter para enviar
-            </span>
-          </div>
-
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -966,28 +1041,28 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   submitChat();
                 }
               }}
-              rows={2}
+              rows={1}
               maxLength={3000}
-              placeholder="Pregunta sobre esta empresa…"
-              disabled={!last || readOnly}
-              className={`flex-1 min-w-0 max-h-32 resize-y rounded-xl border border-white/[0.1] bg-white/[0.03] p-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 disabled:opacity-40 ${focusRing}`}
+              placeholder={`Pregunta sobre ${ticker}…`}
+              disabled={!last || busy || readOnly}
+              className={`flex-1 min-w-0 min-h-[38px] max-h-28 resize-none rounded-xl border border-white/[0.1] bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-500 disabled:opacity-40 ${focusRing}`}
             />
             <button
               type="submit"
               disabled={!last || busy || readOnly || !question.trim()}
               aria-label="Enviar pregunta a la IA"
-              className={`w-10 h-10 shrink-0 grid place-items-center rounded-full bg-violet-400/15 border border-violet-300/25 text-violet-100 hover:bg-violet-400/25 disabled:opacity-30 transition-colors ${focusRing}`}
+              className={`w-9 h-9 shrink-0 grid place-items-center rounded-xl bg-violet-400/15 border border-violet-300/25 text-violet-100 hover:bg-violet-400/25 disabled:opacity-30 transition-colors ${focusRing}`}
             >
               <Send className="w-4 h-4" />
             </button>
           </form>
-          <p className="text-[11px] text-zinc-400">
-            IA con evidencia, no certeza. Comprueba las conclusiones importantes.
+          <p className="text-[10px] text-zinc-500 text-center">
+            IA basada en datos verificados · Comprueba las conclusiones importantes
           </p>
         </footer>
       </div>

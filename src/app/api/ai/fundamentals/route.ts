@@ -1,19 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadFundamentals } from "@/lib/fundamentalsServer";
+import { readFundamentalsCache } from "@/lib/fundamentalsCache";
+import { resolveMarketSymbol } from "@/lib/quotes";
 import { loadMarketRisk } from "@/lib/marketRiskServer";
 import { getRealMarketCandles } from "@/lib/marketHistory";
 import { computeTechnicalSummary } from "@/lib/technicalIndicators";
-import { buildAnalysisSnapshot, parseQuizSubmission, parseSavedThesis, thesisEvidence } from "@/lib/fundamentalAnalysis";
+import { buildAnalysisSnapshot, parseQuizSubmission, parseSavedThesis, thesisEvidence, type AnalysisSnapshotExtras } from "@/lib/fundamentalAnalysis";
 import { generateFundamentalAnalysis } from "@/lib/fundamentalAnalystModel";
 import { ANALYST_RETENTION_MS, createAnalystSession, getAnalystSession, removeAnalystSession, reserveAnalystCall, type AnalystSession } from "@/lib/fundamentalAnalysisSessions";
 import { saveAnalystConversation, restoreAnalystConversation, deleteAnalystConversation } from "@/lib/fundamentalConversationRepository";
 import type { AnalysisAction, AnalysisTurn } from "@/types/fundamentalAnalysis";
-import type { FundamentalPeriodType } from "@/types/fundamentals";
+import type { AnalystConsensusData, FundamentalPeriodType } from "@/types/fundamentals";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 const headers = { "Cache-Control": "no-store" };
 const fail = (error: string, status: number, code: string) => NextResponse.json({ error, code }, { status, headers });
+
+async function buildFreshSession(ticker: string, period: FundamentalPeriodType) {
+  const symbol = await resolveMarketSymbol(ticker);
+  const [core, valuation, estimates, risk, candles, cachedConsensus, cachedIndustry] = await Promise.all([
+    loadFundamentals(ticker, period, "core", { allowStale: true }),
+    loadFundamentals(ticker, "annual", "valuation", { allowStale: true }).catch(() => null),
+    period !== "ttm"
+      ? loadFundamentals(ticker, period, "estimates", { allowStale: true }).catch(() => null)
+      : Promise.resolve(null),
+    loadMarketRisk(ticker).catch(() => null),
+    getRealMarketCandles(ticker, "Y").catch(() => []),
+    readFundamentalsCache<AnalystConsensusData>(`consensus-v1:${symbol}`).catch(() => null),
+    readFundamentalsCache<NonNullable<AnalysisSnapshotExtras["industry"]>>(`industry-v3:${symbol}`).catch(() => null),
+  ]);
+  if (!core.data.history.length) return null;
+  const technical = candles.length >= 2 ? computeTechnicalSummary(candles) : null;
+  const extras: AnalysisSnapshotExtras = {
+    forecasts: estimates?.data?.forecasts || core.data.forecasts || null,
+    consensus: cachedConsensus?.data || null,
+    industry: cachedIndustry?.data || null,
+  };
+  const snapshot = buildAnalysisSnapshot(core.data, valuation?.data, risk, technical, extras);
+  snapshot.coreVersion = core.data.contentVersion;
+  snapshot.ticker = ticker;
+  return createAnalystSession(snapshot);
+}
 function sameOrigin(request: NextRequest) {
   if (request.headers.get("sec-fetch-site") === "cross-site") return false;
   const origin = request.headers.get("origin");
@@ -56,8 +84,15 @@ export async function POST(request: NextRequest) {
     const newThesis = action === "review" && body.thesisConsent === true ? parseSavedThesis(body.thesis) : undefined;
     if (action === "review" && !newThesis) return fail("Autoriza expresamente el envío de tu tesis para contrastarla.", 400, "CONSENT");
     if (action !== "analyze") {
-      if (typeof body.sessionId !== "string" || body.sessionId.length > 50) return fail("Sesión no válida", 400, "INPUT");
-      session = getAnalystSession(body.sessionId) || await restoreAnalystConversation(body.sessionId);
+      if (typeof body.sessionId === "string" && body.sessionId.length <= 50) {
+        session = getAnalystSession(body.sessionId) || await restoreAnalystConversation(body.sessionId);
+      }
+      if (!session && action === "chat") {
+        // Auto-recuperar sesión si expiró o se reinició el servidor para no bloquear el chat en solo lectura
+        session = await buildFreshSession(ticker, period);
+        if (!session) return fail("Sin cuentas publicadas suficientes para analizar este activo.", 422, "NO_ACCOUNTS");
+        newlyCreated = true;
+      }
       if (!session) return fail("Puedes consultar la conversación guardada, pero su sesión ya no está disponible. Inicia una nueva lectura solo si quieres volver a consultar a la IA.", 410, "SESSION_EXPIRED");
       if (session.snapshot.ticker !== ticker || session.snapshot.period !== period)
         return fail("La conversación pertenece a otra empresa o período.", 409, "SNAPSHOT_MISMATCH");
@@ -66,19 +101,8 @@ export async function POST(request: NextRequest) {
     }
     release = reserveAnalystCall();
     if (action === "analyze") {
-      const [core, valuation, risk, candles] = await Promise.all([
-        loadFundamentals(ticker, period, "core", { allowStale: false }),
-        loadFundamentals(ticker, "annual", "valuation", { allowStale: false }).catch(() => null),
-        loadMarketRisk(ticker).catch(() => null),
-        getRealMarketCandles(ticker, "Y").catch(() => []),
-      ]);
-      if (!core.data.history.length) return fail("Sin cuentas publicadas suficientes para analizar este activo.", 422, "NO_ACCOUNTS");
-      const technical = candles.length >= 2 ? computeTechnicalSummary(candles) : null;
-      const snapshot = buildAnalysisSnapshot(core.data, valuation?.data, risk, technical);
-      snapshot.coreVersion = core.data.contentVersion;
-      // Keep the caller identity separate from the provider's canonical symbol.
-      snapshot.ticker = ticker;
-      session = createAnalystSession(snapshot);
+      session = await buildFreshSession(ticker, period);
+      if (!session) return fail("Sin cuentas publicadas suficientes para analizar este activo.", 422, "NO_ACCOUNTS");
       newlyCreated = true;
     }
     if (!session) throw new Error("AI_SESSION");

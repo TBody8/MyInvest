@@ -6,6 +6,8 @@ import type { FundamentalPeriodType } from "@/types/fundamentals";
 export type ConversationState = {
   responses: AnalysisResponse[];
   question: string;
+  pendingQuestion: string;
+  lastFailedQuestion: string;
   error: string;
   notice: string;
   busy: boolean;
@@ -14,7 +16,16 @@ export type ConversationState = {
   interrupted: boolean;
 };
 export const EMPTY_CONVERSATION: ConversationState = {
-  responses: [], question: "", error: "", notice: "", busy: false, pending: null, readOnly: false, interrupted: false,
+  responses: [],
+  question: "",
+  pendingQuestion: "",
+  lastFailedQuestion: "",
+  error: "",
+  notice: "",
+  busy: false,
+  pending: null,
+  readOnly: false,
+  interrupted: false,
 };
 const PREFIX = "fundamental-conversation-v1:";
 const DRAFT_PREFIX = "fundamental-draft-v1:";
@@ -81,7 +92,7 @@ export function hydrateConversation(ticker: string, period: FundamentalPeriodTyp
     }
     const saved = JSON.parse(raw);
     if (saved.version !== 1 || !Array.isArray(saved.turns) || saved.turns.length > 20
-      || (saved.turns.length && (saved.snapshot?.ticker !== ticker || saved.snapshot?.period !== period
+      || (saved.turns.length && (String(saved.snapshot?.ticker || "").toUpperCase() !== ticker.toUpperCase() || saved.snapshot?.period !== period
         || typeof saved.sessionId !== "string" || saved.turns.some((r: { turn?: AnalysisResponse["turn"] }) =>
           typeof r.turn?.answer?.summary?.text !== "string" || !Array.isArray(r.turn?.answer?.sections))))) {
       throw new Error("Invalid saved conversation");
@@ -125,21 +136,35 @@ export async function sendConversation(
   action: AnalysisAction,
   thesis?: SavedThesis,
   quizSubmission?: QuizSubmission,
+  overrideQuestion?: string,
 ) {
   const key = conversationKey(ticker, period);
   const state = hydrateConversation(ticker, period);
   const current = state.responses.at(-1);
   if (state.busy || (action === "analyze" && current) || (action !== "analyze" && (!current || state.readOnly))) return;
-  if (action === "chat" && !state.question.trim()) return;
+  const trimmedQuestion = action === "chat" ? (overrideQuestion ?? state.question).trim() : "";
+  if (action === "chat" && !trimmedQuestion) return;
   if (action === "grade_quiz" && (!quizSubmission || !quizSubmission.questions.length)) return;
-  publish(key, { busy: true, pending: action, error: "", interrupted: false });
+
+  if (action === "chat" && typeof window !== "undefined") {
+    try { localStorage.removeItem(DRAFT_PREFIX + key); } catch { /* ignore */ }
+  }
+  publish(key, {
+    busy: true,
+    pending: action,
+    error: "",
+    interrupted: false,
+    ...(action === "chat"
+      ? { question: "", pendingQuestion: trimmedQuestion, lastFailedQuestion: "" }
+      : { lastFailedQuestion: "" }),
+  });
   try {
     const response = await fetch("/api/ai/fundamentals", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         ticker, period, action,
         ...(current ? { sessionId: current.sessionId } : {}),
-        ...(action === "chat" ? { question: state.question.trim() } : {}),
+        ...(action === "chat" ? { question: trimmedQuestion } : {}),
         ...(action === "review" && thesis ? { thesis, thesisConsent: true } : {}),
         ...(action === "grade_quiz" && quizSubmission ? { quizSubmission } : {}),
       }),
@@ -150,19 +175,28 @@ export async function sendConversation(
       throw new Error(body.error || "No se pudo obtener la segunda lectura.");
     }
     const next = body as AnalysisResponse;
-    if (next.snapshot.ticker !== ticker || next.snapshot.period !== period) throw new Error("La respuesta no corresponde a esta empresa y período.");
-    const clearQuestion = action === "chat" && getConversation(key).question === state.question;
-    if (clearQuestion && typeof window !== "undefined") {
-      try { localStorage.removeItem(DRAFT_PREFIX + key); } catch { /* ignore */ }
+    if (next.snapshot.ticker.toUpperCase() !== ticker.toUpperCase() || next.snapshot.period !== period) {
+      throw new Error("La respuesta no corresponde a esta empresa y período.");
     }
     publish(key, {
       responses: [...getConversation(key).responses, next],
-      ...(clearQuestion ? { question: "" } : {}),
+      pendingQuestion: "",
+      lastFailedQuestion: "",
     });
     return next;
   } catch (error) {
-    publish(key, { error: error instanceof Error ? error.message : "No se pudo completar la consulta." }, false);
-  } finally { publish(key, { busy: false, pending: null }); }
+    publish(
+      key,
+      {
+        error: error instanceof Error ? error.message : "No se pudo completar la consulta.",
+        pendingQuestion: "",
+        ...(action === "chat" ? { lastFailedQuestion: trimmedQuestion } : {}),
+      },
+      false,
+    );
+  } finally {
+    publish(key, { busy: false, pending: null, pendingQuestion: "" });
+  }
 }
 
 export async function deleteConversation(ticker: string, period: FundamentalPeriodType) {

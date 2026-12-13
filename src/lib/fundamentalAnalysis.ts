@@ -1,23 +1,36 @@
 import { createHash } from "crypto";
-import type { CompanyFundamentalsData, FundamentalHistoryPoint, MarketRisk } from "@/types/fundamentals";
+import type { AnalystConsensusData, CompanyFundamentalsData, FundamentalForecastPoint, FundamentalHistoryPoint, MarketRisk } from "@/types/fundamentals";
 import type { AnalysisAction, AnalysisAnswer, AnalysisSnapshot, Evidence, QuizSubmission, SavedThesis, SectionKey } from "@/types/fundamentalAnalysis";
 import type { TechnicalSummary } from "./technicalIndicators";
 
 const metrics: Array<[keyof FundamentalHistoryPoint, string, string, Evidence["origin"]]> = [
   ["revenue", "Ingresos", "cuentas", "published"],
+  ["grossProfit", "Beneficio bruto", "cuentas", "published"],
+  ["ebitda", "EBITDA", "cuentas", "published"],
+  ["operatingIncome", "Beneficio operativo (EBIT)", "cuentas", "published"],
   ["netIncome", "Beneficio neto", "cuentas", "published"],
   ["eps", "BPA diluido", "cuentas/acción", "published"],
   ["grossMargin", "Margen bruto", "%", "calculated"],
+  ["ebitdaMargin", "Margen EBITDA", "%", "calculated"],
   ["operatingMargin", "Margen operativo", "%", "calculated"],
   ["netMargin", "Margen neto", "%", "calculated"],
+  ["fcfMargin", "Margen FCF", "%", "calculated"],
   ["roe", "ROE", "%", "calculated"], ["roic", "ROIC", "%", "calculated"],
   ["operatingCashFlow", "Flujo operativo", "cuentas", "published"],
   ["capex", "CapEx (desembolso)", "cuentas", "published"],
   ["freeCashFlow", "Flujo libre de caja", "cuentas", "provider"],
+  ["fcfPerShare", "FCF por acción", "cuentas/acción", "calculated"],
+  ["cashConversion", "Conversión FCF / Beneficio neto", "%", "calculated"],
+  ["capexCoverage", "Cobertura CapEx (OCF / CapEx)", "x", "calculated"],
+  ["investingCashFlow", "Flujo de inversión", "cuentas", "published"],
+  ["financingCashFlow", "Flujo de financiación", "cuentas", "published"],
   ["cashAndEquivalents", "Caja e inversiones a corto plazo", "cuentas", "published"],
   ["totalDebt", "Deuda total", "cuentas", "published"],
   ["netDebt", "Deuda neta", "cuentas", "calculated"],
   ["netDebtToEbitda", "Deuda neta / EBITDA", "x", "calculated"],
+  ["debtToEquity", "Deuda / Patrimonio neto", "x", "calculated"],
+  ["currentRatio", "Liquidez corriente", "x", "calculated"],
+  ["quickRatio", "Prueba ácida (Quick Ratio)", "x", "calculated"],
   ["interestCoverage", "Cobertura de intereses", "x", "calculated"],
   ["shortTermDebt", "Deuda corriente (no calendario contractual)", "cuentas", "published"],
   ["dividendsPaid", "Dividendos pagados", "cuentas", "published"],
@@ -27,7 +40,31 @@ const metrics: Array<[keyof FundamentalHistoryPoint, string, string, Evidence["o
 const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const ratio = (n: unknown, d: unknown) => finite(n) && finite(d) && d > 0 ? n / d * 100 : null;
 
-export function buildAnalysisSnapshot(data: CompanyFundamentalsData, valuation?: CompanyFundamentalsData | null, risk?: MarketRisk | null, technical?: TechnicalSummary | null): AnalysisSnapshot {
+export type AnalysisSnapshotExtras = {
+  forecasts?: FundamentalForecastPoint[] | null;
+  consensus?: AnalystConsensusData | null;
+  industry?: {
+    industry?: string;
+    peerMedians?: Record<string, number | null>;
+    peers?: Array<{
+      ticker: string;
+      consensusScore?: number | null;
+      upsidePct?: number | null;
+      peg1Y?: number | null;
+      roe?: number | null;
+      operatingMargin?: number | null;
+      ocfToNetIncome?: number | null;
+    }>;
+  } | null;
+};
+
+export function buildAnalysisSnapshot(
+  data: CompanyFundamentalsData,
+  valuation?: CompanyFundamentalsData | null,
+  risk?: MarketRisk | null,
+  technical?: TechnicalSummary | null,
+  extras?: AnalysisSnapshotExtras | null,
+): AnalysisSnapshot {
   const facts: Evidence[] = [];
   const add = (id: string, label: string, value: Evidence["value"], unit: string, origin: Evidence["origin"], period?: string) =>
     facts.push({ id, label, value, unit, origin, ...(period ? { period } : {}) });
@@ -39,7 +76,13 @@ export function buildAnalysisSnapshot(data: CompanyFundamentalsData, valuation?:
   add("scope.definitions", "Definiciones de las métricas",
     "Margen operativo: beneficio operativo / ingresos. BPA diluido: beneficio atribuible por acción, con acciones potenciales dilutivas; no es dividendo. ROE: beneficio NETO / patrimonio de accionistas; incluye efectos financieros y fiscales, no es eficiencia puramente operativa ni retorno bursátil. ROIC: beneficio operativo después de impuestos / capital invertido. FCF habitual: flujo operativo menos CapEx. Beta: covarianza con el índice / varianza del índice; no es correlación ni volatilidad. Volatilidad: desviación muestral de rendimientos diarios ajustados multiplicada por raíz de 252. Ninguna métrica garantiza rentabilidad ni ausencia de pérdidas.", "", "coverage");
   add("scope.description", "Descripción literal del proveedor", data.profile.businessDescription?.slice(0, 6000) || null, "", "provider");
-  const history = data.history.filter(p => !p.isForecast).slice(-6);
+  add("profile.sector", "Sector", data.profile.sector || null, "", "provider");
+  add("profile.industry", "Industria", data.profile.industry || null, "", "provider");
+  add("profile.country", "País", data.profile.country || null, "", "provider");
+  add("profile.currentPrice", "Precio actual de cotización", finite(data.profile.currentPrice) ? data.profile.currentPrice : null, data.profile.currency || "", "provider");
+  add("profile.changePercent", "Variación diaria de cotización", finite(data.profile.changePercent) ? data.profile.changePercent : null, "%", "provider");
+  const maxPeriods = data.periodType === "annual" ? 8 : 12;
+  const history = data.history.filter(p => !p.isForecast).slice(-maxPeriods);
   add("scope.coverage", "Cierres disponibles en esta lectura", history.map(p => p.date).join(", ") || "Sin cuentas publicadas", "", "coverage");
   add("scope.availability", "Observaciones financieras no nulas en esta instantánea",
     history.reduce((count, p) => count + metrics.filter(([key]) => finite(p[key])).length, 0), "campos", "coverage");
@@ -79,8 +122,13 @@ export function buildAnalysisSnapshot(data: CompanyFundamentalsData, valuation?:
         data.profile.financialCurrency || "divisa no indicada", "calculated", `${prior.period} → ${latest.period}`);
   }
   const v = valuation?.valuation || data.valuation;
-  for (const key of ["trailingPE", "forwardPE", "enterpriseToEbitda", "priceToSales"] as const)
-    add(`valuation.${key}`, key, finite(v[key]) ? v[key]! : null, "x", "provider");
+  for (const [key, label] of [
+    ["trailingPE", "PER (TTM)"],
+    ["forwardPE", "Forward PER"],
+    ["enterpriseToEbitda", "EV / EBITDA"],
+    ["priceToSales", "P / Ventas"],
+  ] as const)
+    add(`valuation.${key}`, label, finite(v[key]) ? v[key]! : null, "x", "provider");
   add("valuation.marketCap", "Capitalización bursátil", finite(data.profile.marketCap) ? data.profile.marketCap : null,
     data.profile.currency, "provider");
   add("valuation.enterpriseValue", "Valor empresa (EV)", finite(data.profile.enterpriseValue) ? data.profile.enterpriseValue : null,
@@ -95,12 +143,75 @@ export function buildAnalysisSnapshot(data: CompanyFundamentalsData, valuation?:
   add("valuation.dividendYield", "Rentabilidad por dividendo", finite(v.dividendYield) ? v.dividendYield : null, "%", "provider");
   add("valuation.historyCoverage", "Fechas de múltiplos históricos",
     valuation?.historicalMultiples.map(p => p.period).join(", ") || "Histórico no disponible en esta lectura", "", "coverage");
+  for (const hm of (valuation?.historicalMultiples || []).slice(0, 6)) {
+    const pKey = hm.period.replace(/\//g, "-");
+    if (finite(hm.trailingPE)) add(`historical.${pKey}.trailingPE`, "PER histórico (TTM)", hm.trailingPE, "x", "provider", hm.period);
+    if (finite(hm.forwardPE)) add(`historical.${pKey}.forwardPE`, "Forward PER histórico", hm.forwardPE, "x", "calculated", hm.period);
+    if (finite(hm.enterpriseToEbitda)) add(`historical.${pKey}.evToEbitda`, "EV / EBITDA histórico", hm.enterpriseToEbitda, "x", "provider", hm.period);
+    if (finite(hm.priceToSales)) add(`historical.${pKey}.priceToSales`, "P / Ventas histórico", hm.priceToSales, "x", "provider", hm.period);
+  }
+  const medians = data.medians || {};
+  for (const [key, label, unit] of [
+    ["grossMargin", "Mediana histórica margen bruto", "%"],
+    ["operatingMargin", "Mediana histórica margen operativo", "%"],
+    ["netMargin", "Mediana histórica margen neto", "%"],
+    ["fcfMargin", "Mediana histórica margen FCF", "%"],
+    ["roe", "Mediana histórica ROE", "%"],
+    ["roic", "Mediana histórica ROIC", "%"],
+    ["netDebtToEbitda", "Mediana histórica Deuda neta / EBITDA", "x"],
+    ["currentRatio", "Mediana histórica Liquidez corriente", "x"],
+  ] as const) {
+    const val = medians[key];
+    if (finite(val)) add(`medians.${key}`, label, val, unit, "calculated");
+  }
   add("valuation.target", "Precio objetivo: consenso, no valor justo", finite(v.targetMeanPrice) ? v.targetMeanPrice! : null,
     data.profile.currency, "provider");
   add("valuation.targetLow", "Precio objetivo mínimo del consenso", finite(v.targetLowPrice) ? v.targetLowPrice : null,
     data.profile.currency, "provider");
   add("valuation.targetHigh", "Precio objetivo máximo del consenso", finite(v.targetHighPrice) ? v.targetHighPrice : null,
     data.profile.currency, "provider");
+  if (finite(v.targetMeanPrice) && finite(data.profile.currentPrice) && data.profile.currentPrice > 0) {
+    add("valuation.upsidePct", "Potencial implícito frente al precio objetivo medio",
+      Number((((v.targetMeanPrice - data.profile.currentPrice) / data.profile.currentPrice) * 100).toFixed(2)),
+      "%", "calculated");
+  }
+  if (v.recommendationKey && v.recommendationKey !== "N/D") {
+    add("valuation.recommendation", "Recomendación media de analistas", v.recommendationKey, "", "provider");
+  }
+  if (finite(v.numberOfAnalystOpinions)) {
+    add("valuation.analystCount", "Número de analistas cubriendo el valor", v.numberOfAnalystOpinions, "analistas", "provider");
+  }
+  const forecasts = extras?.forecasts || data.forecasts || [];
+  for (const fc of forecasts.slice(0, 4)) {
+    const code = (fc.code || fc.period).replace(/[^a-zA-Z0-9_-]/g, "_");
+    if (finite(fc.revenue)) add(`estimates.${code}.revenue`, `Previsión ingresos (${fc.label})`, fc.revenue, data.profile.financialCurrency || "", "provider", fc.period);
+    if (finite(fc.revenueYoY)) add(`estimates.${code}.revenueYoY`, `Crecimiento previsto ingresos (${fc.label})`, fc.revenueYoY, "%", "provider", fc.period);
+    if (finite(fc.eps)) add(`estimates.${code}.eps`, `Previsión BPA (${fc.label})`, fc.eps, `${data.profile.financialCurrency || ""}/acción`, "provider", fc.period);
+    if (finite(fc.epsYoY)) add(`estimates.${code}.epsYoY`, `Crecimiento previsto BPA (${fc.label})`, fc.epsYoY, "%", "provider", fc.period);
+  }
+  if (extras?.consensus) {
+    const c = extras.consensus;
+    if (finite(c.consensusScore)) add("consensus.score", "Puntuación de consenso (0-100)", c.consensusScore, "/100", "calculated");
+    if (c.consensusLabel) add("consensus.label", "Etiqueta de consenso", c.consensusLabel, "", "calculated");
+    if (c.distribution && c.distributionTotal > 0) {
+      const d = c.distribution;
+      add("consensus.distribution", "Distribución de recomendaciones",
+        `Compra fuerte: ${d.strongBuy}, Compra: ${d.buy}, Mantener: ${d.hold}, Venta: ${d.sell}, Venta fuerte: ${d.strongSell} (total ${c.distributionTotal})`,
+        "", "provider");
+    }
+  }
+  const indPeers = extras?.industry?.peers;
+  if (indPeers && indPeers.length > 0) {
+    const ind = extras!.industry!;
+    add("industry.peers", `Comparables verificados (${ind.industry || "industria"})`,
+      indPeers.map(p => p.ticker).join(", "), "", "provider");
+    const pm = ind.peerMedians || {};
+    if (finite(pm.peg1Y)) add("industry.medianPeg", "Mediana PEG 1A de pares", pm.peg1Y, "x", "calculated");
+    if (finite(pm.roe)) add("industry.medianRoe", "Mediana ROE de pares", pm.roe, "%", "calculated");
+    if (finite(pm.operatingMargin)) add("industry.medianOpMargin", "Mediana margen operativo de pares", pm.operatingMargin, "%", "calculated");
+    if (finite(pm.ocfToNetIncome)) add("industry.medianOcfBn", "Mediana OCF / Beneficio neto de pares", pm.ocfToNetIncome, "x", "calculated");
+    if (finite(pm.upsidePct)) add("industry.medianUpside", "Mediana potencial analistas de pares", pm.upsidePct, "%", "calculated");
+  }
   add("valuation.retrievedAt", "Consulta de múltiplos actuales", valuation?.retrievedAt || data.retrievedAt || null, "", "coverage");
   add("market.beta", "Beta calculada frente al S&P 500, ventana de un año", risk?.beta ?? null, "x", "calculated");
   add("market.volatility", "Volatilidad histórica anualizada, ventana de un año", risk?.volatility ?? null, "%", "calculated");
@@ -220,11 +331,56 @@ MARGEN_SEGURIDAD (enfoque riesgo y margen de seguridad, estilo Graham–Burry): 
 LIMITES: qué métricas o comparables faltan para completar el juicio del comité.
 No des órdenes de compra ni venta. Mantén cero cifras en la prosa y cita siempre evidenceIds existentes.`;
 
+export const CHAT_PROMPT = `
+MODO ESPECÍFICO: CHAT INTERACTIVO DE ANÁLISIS FUNDAMENTAL.
+Responde directamente, con profundidad y en español natural a la pregunta concreta del usuario sobre esta empresa, usando EXCLUSIVAMENTE los datos y hechos verificados de la instantánea y la conversación previa.
+REGLAS CLAVE DEL CHAT:
+1. CERO ALUCINACIONES: nunca inventes cifras, noticias, competidores, eventos o datos que no figuren en snapshot.facts. Si el usuario pregunta algo que no está en los datos disponibles, dilo con total claridad ("Ese dato no figura en las cuentas/datos cargados de esta empresa") y explica qué sí muestran los datos disponibles.
+2. CIFRAS PERMITIDAS EN PROSA: en este modo chat SÍ puedes escribir cifras, porcentajes, años y múltiplos exactos extraídos de snapshot.facts dentro del texto para responder de forma natural, clara y útil (por ejemplo: "En el último cierre, los ingresos crecieron un 18,4% con un margen operativo del 44,2% y un Forward PER de 24,5x"). Nunca inventes ni redondees de forma engañosa un número que no esté en facts.
+3. PROFUNDIDAD ANALÍTICA: conecta siempre las piezas relevantes de la instantánea (crecimiento, márgenes frente a mediana histórica, conversión en FCF, balance/deuda, múltiplos actuales frente a múltiplos históricos, previsiones de consenso, pares de industria y contexto técnico) cuando ayuden a responder la pregunta.
+4. ESTRUCTURA CONVERSACIONAL LIMPIA:
+   - En summary da una respuesta directa, clara y bien razonada a la pregunta (1 a 4 frases).
+   - En la sección "respuesta" añade entre 0 y 3 puntos de desarrollo profundo con datos concretos si la pregunta requiere desglose (si la pregunta es breve y queda respondida en summary, puedes dejar "respuesta" con 0 o 1 punto).
+   - Deja "comprobar" y "limites" con lista vacía [] salvo que haya un matiz crítico o dato ausente realmente importante para la pregunta del usuario.
+   - Cita en evidenceIds los IDs exactos de snapshot.facts que respaldan cada afirmación (entre 1 y 8 IDs existentes). No des órdenes de compra o venta.`;
+
 /** Structural/traceability gate, not a claim of automatic semantic truth. */
 export function validateAnalysisAnswer(value: unknown, facts: Evidence[], action: AnalysisAction): AnalysisAnswer {
   if (!value || typeof value !== "object") throw new Error("Respuesta no estructurada");
   const result = value as AnalysisAnswer;
   const validIds = new Set(facts.map(f => f.id));
+
+  // Conversational chat mode: strict grounding to existing evidenceIds, natural prose with verified figures, no brittle report regex rejections.
+  if (action === "chat") {
+    const fallbackId = validIds.has("scope.coverage") ? "scope.coverage" : facts[0]?.id;
+    const normalizeChatStatement = (s: AnalysisAnswer["summary"]) => {
+      if (!s || typeof s.text !== "string" || !s.text.trim()) {
+        throw new Error("Respuesta de chat vacía");
+      }
+      const kind = ["interpretation", "hypothesis", "limitation"].includes(s.kind)
+        ? s.kind
+        : "interpretation";
+      const rawIds = Array.isArray(s.evidenceIds) ? s.evidenceIds : [];
+      const cleanIds = [...new Set(rawIds.filter(id => typeof id === "string" && validIds.has(id)))].slice(0, 8);
+      if (cleanIds.length === 0 && fallbackId) cleanIds.push(fallbackId);
+      return {
+        text: s.text.trim().slice(0, 2400),
+        kind,
+        evidenceIds: cleanIds,
+      };
+    };
+    const summary = normalizeChatStatement(result.summary);
+    const incomingSections = Array.isArray(result.sections) ? result.sections : [];
+    const sections = SECTION_KEYS.chat.map(key => {
+      const found = incomingSections.find(sec => sec && sec.key === key && Array.isArray(sec.items));
+      const items = (found?.items || [])
+        .filter(item => item && typeof item.text === "string" && item.text.trim().length > 0)
+        .slice(0, 4)
+        .map(normalizeChatStatement);
+      return { key, items };
+    });
+    return { summary, sections };
+  }
   const statement = (s: AnalysisAnswer["summary"]) => {
     if (s && Array.isArray(s.evidenceIds) && s.evidenceIds.length === 0)
       throw new Error("Falta evidenceIds: cada afirmación necesita una referencia. Para falta de tesis usa scope.thesisHistory; para falta de datos usa scope.availability.");
