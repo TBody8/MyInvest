@@ -1,5 +1,5 @@
 import { CHAT_PROMPT, COMMITTEE_PROMPT, DEBATE_PROMPT, FUNDAMENTAL_ANALYST_PROMPT, GRADE_QUIZ_PROMPT, QUIZ_PROMPT, THESIS_REVIEW_PROMPT, SECTION_KEYS, thesisEvidence, validateAnalysisAnswer } from "./fundamentalAnalysis";
-import type { AnalysisAction, AnalysisSnapshot, AnalysisTurn, QuizSubmission, SavedThesis } from "@/types/fundamentalAnalysis";
+import type { AnalysisAction, AnalysisSnapshot, AnalysisTurn, QuizSubmission, SavedThesis, WebSearchMode, WebSource } from "@/types/fundamentalAnalysis";
 
 type ModelInput = {
   snapshot: AnalysisSnapshot;
@@ -8,7 +8,53 @@ type ModelInput = {
   thesis?: SavedThesis;
   quizSubmission?: QuizSubmission;
   history?: AnalysisTurn[];
+  webSearchMode?: WebSearchMode;
 };
+
+const EXTERNAL_NEWS_INTENT_RE =
+  /notici|actualid|hoy|ayer|esta semana|este mes|recient|ultim|arancel|tariff|trump|fed\b|bce|tipos de interes|inflacion|guerra|geopolit|china|europa|regulac|demanda|juicio|multa|antimonopol|competid|rival|contrato|acuerdo|adquisic|fusion|ceo|directiv|guidance|earnings|resultados|rumor|catalizad|por que (cae|baja|sube|ha caido|ha subido|esta cayendo|esta subiendo)|que (pasa|ocurre|esta pasando)|mercado|sector|macro|ia\b|inteligencia artificial|chip|producto|lanzamiento|cliente/i;
+
+export function shouldUseWebSearch(question: string | undefined, mode: WebSearchMode = "auto"): boolean {
+  if (mode === "off") return false;
+  if (mode === "on") return true;
+  if (!question) return false;
+  const normalized = question.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return EXTERNAL_NEWS_INTENT_RE.test(normalized);
+}
+
+function extractJsonText(raw: string): string {
+  const trimmed = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) return trimmed;
+  const first = trimmed.indexOf("{");
+  const last = trimmed.lastIndexOf("}");
+  if (first !== -1 && last > first) return trimmed.slice(first, last + 1);
+  return trimmed;
+}
+
+function extractWebSources(candidate: Record<string, unknown> | undefined): WebSource[] {
+  const meta = candidate?.groundingMetadata as {
+    groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+  } | undefined;
+  const chunks = meta?.groundingChunks;
+  if (!Array.isArray(chunks)) return [];
+  const seen = new Set<string>();
+  const sources: WebSource[] = [];
+  for (const chunk of chunks) {
+    const uri = chunk?.web?.uri?.trim();
+    if (!uri || !/^https?:\/\//i.test(uri) || seen.has(uri)) continue;
+    seen.add(uri);
+    let domain = "web";
+    try {
+      domain = new URL(uri).hostname.replace(/^www\./, "");
+    } catch {
+      domain = "web";
+    }
+    const rawTitle = (chunk?.web?.title || domain).trim();
+    sources.push({ title: rawTitle.slice(0, 90), url: uri, domain });
+    if (sources.length >= 6) break;
+  }
+  return sources;
+}
 
 function buildChatContents(
   input: ModelInput,
@@ -111,12 +157,15 @@ export async function generateFundamentalAnalysis(input: ModelInput, audit?: (te
   let feedback = "";
   let draftToRepair: string | null = null;
   let serverRetries = 0;
+  const isChat = input.action === "chat";
+  let webSearchEnabled = isChat && shouldUseWebSearch(input.question, input.webSearchMode ?? "auto");
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const isChat = input.action === "chat";
     const systemText = isChat
       ? CHAT_PROMPT +
-        "\nResponde SOLO JSON con summary {text,kind,evidenceIds} y sections [{key,items:[{text,kind,evidenceIds}]}] usando las claves respuesta, comprobar y limites." +
+        (webSearchEnabled
+          ? `\nBÚSQUEDA WEB ACTIVA: usa Google Search para comprobar noticias muy recientes de ${input.snapshot.name} (${input.snapshot.ticker}), su sector y factores externos (macro, regulación, aranceles, competidores) relacionados con la pregunta. Contrasta lo encontrado en la web con los números verificados de snapshot.facts. Responde ÚNICAMENTE con un objeto JSON válido (sin texto ni markdown alrededor) con esta estructura exacta: {"summary":{"text":"...","kind":"interpretation","evidenceIds":["..."]},"sections":[{"key":"respuesta","items":[]},{"key":"comprobar","items":[]},{"key":"limites","items":[]}]}.`
+          : "\nResponde SOLO JSON con summary {text,kind,evidenceIds} y sections [{key,items:[{text,kind,evidenceIds}]}] usando las claves respuesta, comprobar y limites.") +
         (draftToRepair ? "\nREPARACIÓN: corrige el borrador según validationFeedback devolviendo JSON válido y no vacío." : "")
       : FUNDAMENTAL_ANALYST_PROMPT +
         (input.action === "review" ? THESIS_REVIEW_PROMPT : "") +
@@ -139,31 +188,46 @@ export async function generateFundamentalAnalysis(input: ModelInput, audit?: (te
           draftToRepair,
         }) }] }];
 
+    const requestPayload: Record<string, unknown> = {
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents,
+      generationConfig: webSearchEnabled
+        ? {
+            temperature: 0.2,
+            maxOutputTokens: 3500,
+          }
+        : {
+            temperature: isChat ? 0.2 : 0.1,
+            maxOutputTokens: 3500,
+            responseMimeType: "application/json",
+            responseSchema: {
+              type: "OBJECT", properties: {
+                summary: statementSchema,
+                sections: { type: "ARRAY", items: { type: "OBJECT", properties: {
+                  key: { type: "STRING", enum: SECTION_KEYS[input.action] },
+                  items: { type: "ARRAY", items: statementSchema },
+                }, required: ["key", "items"] } },
+              }, required: ["summary", "sections"],
+            },
+          },
+    };
+    if (webSearchEnabled) {
+      requestPayload.tools = [{ google_search: {} }];
+    }
+
     const response: Response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemText }] },
-        contents,
-        generationConfig: {
-          temperature: isChat ? 0.2 : 0.1,
-          maxOutputTokens: 3500,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT", properties: {
-              summary: statementSchema,
-              sections: { type: "ARRAY", items: { type: "OBJECT", properties: {
-                key: { type: "STRING", enum: SECTION_KEYS[input.action] },
-                items: { type: "ARRAY", items: statementSchema },
-              }, required: ["key", "items"] } },
-            }, required: ["summary", "sections"],
-          },
-        },
-      }),
+      body: JSON.stringify(requestPayload),
       signal: AbortSignal.timeout(60000),
     });
     if (!response.ok) {
       if (audit) audit((await response.text()).replaceAll(apiKey, "[REDACTED]"), `HTTP ${response.status}`);
+      // Fallback automático a Capa A (fundamentales + RSS + Macro) si el grounding web falla o supera cuota
+      if (webSearchEnabled && [400, 403, 429].includes(response.status)) {
+        webSearchEnabled = false;
+        continue;
+      }
       // Never log the provider body, API key, thesis or conversation.
       if (response.status === 429) throw new Error("AI_PROVIDER_LIMIT");
       if ([500, 502, 503, 504].includes(response.status)) {
@@ -182,13 +246,25 @@ export async function generateFundamentalAnalysis(input: ModelInput, audit?: (te
     const text: string = candidate?.content?.parts?.filter((p: { text?: string; thought?: boolean }) => !p.thought)
       .map((p: { text?: string }) => p.text || "").join("") || "";
     try {
-      const answer = validateAnalysisAnswer(JSON.parse(text), facts, input.action);
+      const jsonText = webSearchEnabled ? extractJsonText(text) : text;
+      const answer = validateAnalysisAnswer(JSON.parse(jsonText), facts, input.action);
+      const webSources = webSearchEnabled ? extractWebSources(candidate) : [];
       audit?.(text, null);
-      return { answer, model: typeof body.modelVersion === "string" ? body.modelVersion : model,
-        attempts: attempt + 1, usage: body.usageMetadata || null };
+      return {
+        answer,
+        model: typeof body.modelVersion === "string" ? body.modelVersion : model,
+        attempts: attempt + 1,
+        usage: body.usageMetadata || null,
+        webSearchUsed: webSearchEnabled,
+        webSources,
+      };
     } catch (error) {
       const issue = error && typeof error === "object" && "message" in error ? String(error.message) : "Invalid response";
       audit?.(text, issue);
+      // Si falló el JSON libre con grounding web, reintentar con esquema estricto en Capa A
+      if (webSearchEnabled) {
+        webSearchEnabled = false;
+      }
       const trendMetric = issue.match(/^Tendencia sin comparación citada: (\w+)\./)?.[1];
       console.warn("[Fundamentals AI validation]", trendMetric ? `TREND_REFERENCE:${trendMetric}`
         : issue.includes("demasiadas referencias") ? "TOO_MANY_REFERENCES"

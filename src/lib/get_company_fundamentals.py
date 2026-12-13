@@ -20,6 +20,37 @@ def optional(call, default=None):
         return default
 
 
+def _extract_next_earnings(info, ticker_obj):
+    now_date = datetime.now(timezone.utc).date()
+    candidates = []
+    for key in ('earningsCallTimestampStart', 'earningsTimestampStart', 'earningsTimestamp'):
+        ts = info.get(key)
+        if isinstance(ts, (int, float)) and ts > 0:
+            try:
+                d = datetime.fromtimestamp(ts, tz=timezone.utc).date()
+                if (d - now_date).days >= -1:
+                    candidates.append(d)
+            except Exception:
+                pass
+    if not candidates:
+        cal = optional(lambda: ticker_obj.calendar)
+        if isinstance(cal, dict):
+            raw_dates = cal.get('Earnings Date') or cal.get('Earnings High') or []
+            if not isinstance(raw_dates, (list, tuple)):
+                raw_dates = [raw_dates]
+            for item in raw_dates:
+                try:
+                    d = item.date() if hasattr(item, 'date') else item
+                    if hasattr(d, 'isoformat') and (d - now_date).days >= -1:
+                        candidates.append(d)
+                except Exception:
+                    pass
+    if not candidates:
+        return None, False
+    chosen = min(candidates)
+    return chosen.isoformat(), bool(info.get('isEarningsDateEstimate'))
+
+
 def get_company_fundamentals(raw_ticker, period_type='annual', section='full', shared_ticker=None):
     ticker = raw_ticker.split('_')[0].strip().upper()
     mapping = json.loads(Path(__file__).with_name('marketSymbols.json').read_text())
@@ -125,6 +156,9 @@ def get_company_fundamentals(raw_ticker, period_type='annual', section='full', s
                          numberOfAnalystOpinions=info.get('numberOfAnalystOpinions'))
         historical_multiples = historical_valuation_measures(optional(lambda: t.get_valuation_measures()), ticker=t, info=info) if section in ('full', 'valuation') else []
         quote_type = (info.get('quoteType') or '').upper() or None
+        next_earnings_date, next_earnings_est = (
+            _extract_next_earnings(info, t) if quote_type != 'ETF' else (None, False)
+        )
         etf_profile = None
         if quote_type == 'ETF':
             raw_ter = number(info.get('netExpenseRatio'))
@@ -155,7 +189,10 @@ def get_company_fundamentals(raw_ticker, period_type='annual', section='full', s
                 'financialCurrency': info.get('financialCurrency') or None,
                 'currentPrice': number(info.get('currentPrice') or info.get('regularMarketPrice')),
                 'changePercent': number(info.get('regularMarketChangePercent')), 'marketCap': number(info.get('marketCap')),
-                'enterpriseValue': number(info.get('enterpriseValue')), 'logoUrl': f'https://assets.parqet.com/logos/symbol/{ticker}'},
+                'enterpriseValue': number(info.get('enterpriseValue')),
+                'nextEarningsDate': next_earnings_date,
+                'nextEarningsEstimated': next_earnings_est,
+                'logoUrl': f'https://assets.parqet.com/logos/symbol/{ticker}'},
             'periodType': period_type, 'history': history, 'forecasts': forecasts, 'medians': medians,
             'valuation': valuation, 'historicalMultiples': historical_multiples,
             'retrievedAt': datetime.now(timezone.utc).isoformat(),

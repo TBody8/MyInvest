@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { execFile } from "child_process";
+import { promisify } from "util";
+import path from "path";
 import { loadFundamentals } from "@/lib/fundamentalsServer";
-import { readFundamentalsCache } from "@/lib/fundamentalsCache";
+import { readFundamentalsCache, refreshFundamentalsCache } from "@/lib/fundamentalsCache";
 import { resolveMarketSymbol } from "@/lib/quotes";
 import { loadMarketRisk } from "@/lib/marketRiskServer";
 import { getRealMarketCandles } from "@/lib/marketHistory";
@@ -9,8 +12,65 @@ import { buildAnalysisSnapshot, parseQuizSubmission, parseSavedThesis, thesisEvi
 import { generateFundamentalAnalysis } from "@/lib/fundamentalAnalystModel";
 import { ANALYST_RETENTION_MS, createAnalystSession, getAnalystSession, removeAnalystSession, reserveAnalystCall, type AnalystSession } from "@/lib/fundamentalAnalysisSessions";
 import { saveAnalystConversation, restoreAnalystConversation, deleteAnalystConversation } from "@/lib/fundamentalConversationRepository";
-import type { AnalysisAction, AnalysisTurn } from "@/types/fundamentalAnalysis";
+import type { AnalysisAction, AnalysisTurn, WebSearchMode } from "@/types/fundamentalAnalysis";
 import type { AnalystConsensusData, FundamentalPeriodType } from "@/types/fundamentals";
+import type { MarketBreadthData } from "@/app/api/macro/breadth/route";
+
+const execAsync = promisify(execFile);
+
+async function loadCompanyNewsForAi(symbol: string, companyName: string) {
+  const key = `news-v2:${symbol}`;
+  const cached = await readFundamentalsCache<{ items?: Array<{ title: string; url?: string; publishedAt?: string | null; publisher?: string | null }> }>(key).catch(() => null);
+  if (cached && Date.now() - cached.timestamp < 30 * 60_000 && cached.data?.items) {
+    return cached.data.items;
+  }
+  try {
+    const fresh = await refreshFundamentalsCache<{ items?: Array<{ title: string; url?: string; publishedAt?: string | null; publisher?: string | null }> }>(key, async () => {
+      const args = [path.join(process.cwd(), "src/lib/get_company_news.py"), symbol];
+      if (companyName) args.push(companyName);
+      const { stdout } = await execAsync("python", args, { timeout: 14000, maxBuffer: 2 * 1024 * 1024 });
+      return JSON.parse(stdout.trim());
+    });
+    return fresh?.items || [];
+  } catch {
+    return cached?.data?.items || [];
+  }
+}
+
+async function loadMacroContextForAi(): Promise<AnalysisSnapshotExtras["macro"]> {
+  const [breadthCache, sentimentCache, calendarCache] = await Promise.all([
+    readFundamentalsCache<MarketBreadthData>("macro-breadth-v1").catch(() => null),
+    readFundamentalsCache<{ score?: number; rating?: string }>("macro-sentiment-v1").catch(() => null),
+    readFundamentalsCache<{ events?: Array<{ name?: string; date?: string }> }>("macro-calendar-v1").catch(() => null),
+  ]);
+  const b = breadthCache?.data;
+  const s = sentimentCache?.data;
+  const cal = calendarCache?.data;
+  if (!b && !s && !cal) return null;
+
+  const hyg = b?.risk?.ratios?.find((r) => r.id === "hyg_ief");
+  const rsp = b?.risk?.ratios?.find((r) => r.id === "rsp_spy");
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const upcomingEvents = (cal?.events || [])
+    .filter((ev) => ev?.date && ev.date >= todayIso)
+    .slice(0, 4)
+    .map((ev) => `${ev.date}: ${ev.name || "Evento macro"}`);
+
+  return {
+    diagnosisLabel: b?.diagnosis?.label,
+    diagnosisSummary: b?.diagnosis?.summary,
+    pctAboveSma50: b?.breadth?.pctAboveSma50 ?? null,
+    pctAboveSma200: b?.breadth?.pctAboveSma200 ?? null,
+    mcclellan: b?.breadth?.mcclellan ?? null,
+    riskOnCount: b?.risk?.riskOnCount,
+    totalRatios: b?.risk?.totalRatios,
+    hygIefStatus: hyg ? (hyg.status === "risk_on" ? "Ofensivo" : "Defensivo") : undefined,
+    rspSpyStatus: rsp ? (rsp.status === "risk_on" ? "Ofensivo" : "Defensivo") : undefined,
+    fearGreedScore: typeof s?.score === "number" ? s.score : null,
+    fearGreedRating: s?.rating || null,
+    upcomingEvents,
+  };
+}
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
@@ -19,7 +79,7 @@ const fail = (error: string, status: number, code: string) => NextResponse.json(
 
 async function buildFreshSession(ticker: string, period: FundamentalPeriodType) {
   const symbol = await resolveMarketSymbol(ticker);
-  const [core, valuation, estimates, risk, candles, cachedConsensus, cachedIndustry] = await Promise.all([
+  const [core, valuation, estimates, risk, candles, cachedConsensus, cachedIndustry, macroContext] = await Promise.all([
     loadFundamentals(ticker, period, "core", { allowStale: true }),
     loadFundamentals(ticker, "annual", "valuation", { allowStale: true }).catch(() => null),
     period !== "ttm"
@@ -29,13 +89,17 @@ async function buildFreshSession(ticker: string, period: FundamentalPeriodType) 
     getRealMarketCandles(ticker, "Y").catch(() => []),
     readFundamentalsCache<AnalystConsensusData>(`consensus-v1:${symbol}`).catch(() => null),
     readFundamentalsCache<NonNullable<AnalysisSnapshotExtras["industry"]>>(`industry-v3:${symbol}`).catch(() => null),
+    loadMacroContextForAi().catch(() => null),
   ]);
   if (!core.data.history.length) return null;
+  const companyNews = await loadCompanyNewsForAi(symbol, core.data.profile.name || "").catch(() => []);
   const technical = candles.length >= 2 ? computeTechnicalSummary(candles) : null;
   const extras: AnalysisSnapshotExtras = {
     forecasts: estimates?.data?.forecasts || core.data.forecasts || null,
     consensus: cachedConsensus?.data || null,
     industry: cachedIndustry?.data || null,
+    news: companyNews,
+    macro: macroContext,
   };
   const snapshot = buildAnalysisSnapshot(core.data, valuation?.data, risk, technical, extras);
   snapshot.coreVersion = core.data.contentVersion;
@@ -108,15 +172,20 @@ export async function POST(request: NextRequest) {
     if (!session) throw new Error("AI_SESSION");
     session.busy = true; locked = true;
     const thesis = newThesis || session.thesis;
+    const webSearchMode: WebSearchMode =
+      body.webSearchMode === "on" || body.webSearchMode === "off" ? body.webSearchMode : "auto";
     const generated = await generateFundamentalAnalysis({
       snapshot: session.snapshot, action, question: action === "chat" ? body.question.trim() : undefined,
       thesis, quizSubmission, history: session.turns,
+      webSearchMode,
     });
     const turn: AnalysisTurn = {
       action,
       ...(action === "chat" ? { question: body.question.trim() } : {}),
       ...(action === "grade_quiz" && quizSubmission ? { quizSubmission } : {}),
       answer: generated.answer,
+      ...(generated.webSearchUsed ? { webSearchUsed: true } : {}),
+      ...(generated.webSources && generated.webSources.length > 0 ? { webSources: generated.webSources } : {}),
       createdAt: new Date().toISOString(),
     };
     session.turns.push(turn); session.model = generated.model;

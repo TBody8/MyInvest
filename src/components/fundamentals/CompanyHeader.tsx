@@ -8,6 +8,7 @@ import {
   Sparkles,
   Loader2,
   Briefcase,
+  Calendar,
 } from "lucide-react";
 import {
   CompanyProfile,
@@ -95,7 +96,7 @@ export default function CompanyHeader({
               </span>
             </div>
 
-            <div className="flex items-center gap-x-2.5 gap-y-0.5 text-xs text-zinc-400 font-sans mt-1 flex-wrap">
+            <div className="flex items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 font-sans mt-1 flex-wrap">
               {profile.sector && profile.sector !== "N/D" && (
                 <span>{profile.sector}</span>
               )}
@@ -105,6 +106,37 @@ export default function CompanyHeader({
               {profile.country && profile.country !== "N/D" && (
                 <span>{profile.country}</span>
               )}
+              {!isEtf && profile.nextEarningsDate && (() => {
+                const parsed = new Date(`${profile.nextEarningsDate}T12:00:00Z`);
+                if (Number.isNaN(parsed.getTime())) return null;
+                const todayUtc = new Date();
+                todayUtc.setUTCHours(12, 0, 0, 0);
+                const diffDays = Math.round((parsed.getTime() - todayUtc.getTime()) / 86_400_000);
+                if (diffDays < -1) return null;
+                const dateLabel = new Intl.DateTimeFormat("es-ES", {
+                  day: "numeric",
+                  month: "short",
+                  timeZone: "UTC",
+                }).format(parsed);
+                const relLabel =
+                  diffDays <= 0 ? "hoy" : diffDays === 1 ? "mañana" : `en ${diffDays}d`;
+                const isSoon = diffDays <= 7;
+                return (
+                  <span
+                    title={`Próxima presentación de resultados${profile.nextEarningsEstimated ? " (fecha estimada)" : ""}: ${profile.nextEarningsDate}`}
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-mono tabular-nums whitespace-nowrap ${
+                      isSoon
+                        ? "border-amber-400/35 bg-amber-500/15 text-amber-200"
+                        : "border-white/[0.08] bg-white/[0.04] text-zinc-300"
+                    }`}
+                  >
+                    <Calendar className="w-3 h-3 shrink-0 opacity-80" aria-hidden="true" />
+                    <span>
+                      Resultados: {dateLabel} · {relLabel}
+                    </span>
+                  </span>
+                );
+              })()}
             </div>
           </div>
         </div>

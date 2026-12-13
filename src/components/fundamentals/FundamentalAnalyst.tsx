@@ -13,6 +13,8 @@ import {
 import {
   BookCheck,
   CheckCircle2,
+  ExternalLink,
+  Globe,
   HelpCircle,
   Loader2,
   RefreshCw,
@@ -32,6 +34,7 @@ import type {
   QuizSubmission,
   SavedThesis,
   SectionKey,
+  WebSearchMode,
 } from "@/types/fundamentalAnalysis";
 import {
   conversationKey,
@@ -124,6 +127,8 @@ const origins: Record<Evidence["origin"], string> = {
   provider: "Proveedor",
   coverage: "Cobertura",
   personal: "Nota personal",
+  news: "Noticia RSS",
+  macro: "Contexto macro",
 };
 
 function formatEvidenceValue(fact: Evidence): string {
@@ -360,6 +365,11 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmation | null>(null);
   const [missingThesis, setMissingThesis] = useState(false);
   const [loadingThesis, setLoadingThesis] = useState(false);
+  const [webSearchMode, setWebSearchMode] = useState<WebSearchMode>("auto");
+
+  const cycleWebSearchMode = () => {
+    setWebSearchMode((prev) => (prev === "auto" ? "on" : prev === "on" ? "off" : "auto"));
+  };
 
   const key = conversationKey(ticker, period);
   const subscribe = useCallback((listener: () => void) => subscribeConversation(key, listener), [key]);
@@ -425,9 +435,17 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
       quizSubmission?: QuizSubmission,
       overrideQuestion?: string,
     ) => {
-      await sendConversation(ticker, period, action, thesis, quizSubmission, overrideQuestion);
+      await sendConversation(
+        ticker,
+        period,
+        action,
+        thesis,
+        quizSubmission,
+        overrideQuestion,
+        action === "chat" ? webSearchMode : undefined,
+      );
     },
-    [ticker, period],
+    [ticker, period, webSearchMode],
   );
 
   useImperativeHandle(
@@ -809,6 +827,28 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                   </>
                 )}
 
+                {response.turn.webSources && response.turn.webSources.length > 0 && (
+                  <div className="pt-1.5 border-t border-white/[0.06] flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono text-sky-300/90">
+                      <Globe className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      Fuentes web:
+                    </span>
+                    {response.turn.webSources.map((src) => (
+                      <a
+                        key={src.url}
+                        href={src.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={src.title}
+                        className="inline-flex items-center gap-1 rounded-md border border-sky-400/25 bg-sky-500/[0.08] px-1.5 py-0.5 text-[10px] text-sky-200 hover:bg-sky-500/20 transition-colors max-w-[160px]"
+                      >
+                        <span className="truncate">{src.domain}</span>
+                        <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-75" aria-hidden="true" />
+                      </a>
+                    ))}
+                  </div>
+                )}
+
                 {limitsSection && (
                   <details className="text-[11px] text-zinc-400 pt-1">
                     <summary className={`cursor-pointer hover:text-zinc-200 rounded w-fit ${focusRing}`}>
@@ -876,8 +916,10 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                         : pending === "grade_quiz"
                           ? "Corrigiendo tus respuestas frente a los datos…"
                           : pending === "chat"
-                            ? "Preparando respuesta…"
-                            : "Consultando datos y preparando el informe…"}
+                            ? webSearchMode === "off"
+                              ? "Analizando fundamentales y noticias…"
+                              : "Buscando noticias y analizando…"
+                            : "Consultando datos, noticias y macro…"}
               </span>
             </div>
           )}
@@ -944,9 +986,9 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
                 </p>
                 <p>
                   Las cifras de las referencias proceden del servidor; la IA redacta las
-                  interpretaciones. Se valida formato y existencia de referencias, no la verdad de
-                  todas sus conclusiones. Puede equivocarse. No tiene acceso a búsqueda web ni a tus
-                  posiciones.
+                  interpretaciones combinando fundamentales, titulares RSS recientes y contexto
+                  macro. En el chat puede consultar Google Search en tiempo real (modo Auto o Web
+                  activo). Puede equivocarse y no accede a tus posiciones.
                 </p>
                 <p>
                   La conversación se guarda por acción y período en este navegador, hasta que la
@@ -1031,8 +1073,33 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
               e.preventDefault();
               submitChat();
             }}
-            className="flex gap-2 items-end"
+            className="flex gap-1.5 items-end"
           >
+            <button
+              type="button"
+              onClick={cycleWebSearchMode}
+              disabled={!last || busy || readOnly}
+              aria-label={`Búsqueda web en tiempo real: ${webSearchMode === "auto" ? "automática" : webSearchMode === "on" ? "activada" : "desactivada"}`}
+              title={
+                webSearchMode === "auto"
+                  ? "Web: Auto (busca en Google cuando preguntas por noticias o actualidad)"
+                  : webSearchMode === "on"
+                    ? "Web: ON (siempre busca en Google en tiempo real)"
+                    : "Web: OFF (solo fundamentales, RSS y Macro)"
+              }
+              className={`h-[38px] px-2 shrink-0 inline-flex items-center gap-1 rounded-xl border text-[10.5px] font-mono transition-colors disabled:opacity-35 ${
+                webSearchMode === "on"
+                  ? "border-sky-400/40 bg-sky-500/20 text-sky-200 font-semibold"
+                  : webSearchMode === "auto"
+                    ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
+                    : "border-white/[0.1] bg-white/[0.03] text-zinc-400 hover:text-zinc-200"
+              } ${focusRing}`}
+            >
+              <Globe className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {webSearchMode === "auto" ? "Auto" : webSearchMode === "on" ? "Web" : "Off"}
+              </span>
+            </button>
             <label className="sr-only" htmlFor={`${titleId}-question`}>
               Pregunta sobre esta empresa
             </label>
@@ -1048,7 +1115,7 @@ const FundamentalAnalyst = forwardRef<FundamentalAnalystHandle, Props>(function 
               }}
               rows={1}
               maxLength={3000}
-              placeholder={`Pregunta sobre ${ticker}…`}
+              placeholder={`Pregunta sobre ${ticker} o noticias…`}
               disabled={!last || busy || readOnly}
               className={`flex-1 min-w-0 min-h-[38px] max-h-28 resize-none rounded-xl border border-white/[0.1] bg-white/[0.03] px-3 py-2 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-500 disabled:opacity-40 ${focusRing}`}
             />

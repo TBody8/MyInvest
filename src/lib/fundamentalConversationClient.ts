@@ -1,6 +1,6 @@
 "use client";
 
-import type { AnalysisAction, AnalysisResponse, QuizSubmission, SavedThesis } from "@/types/fundamentalAnalysis";
+import type { AnalysisAction, AnalysisResponse, QuizSubmission, SavedThesis, WebSearchMode } from "@/types/fundamentalAnalysis";
 import type { FundamentalPeriodType } from "@/types/fundamentals";
 
 export type ConversationState = {
@@ -137,6 +137,7 @@ export async function sendConversation(
   thesis?: SavedThesis,
   quizSubmission?: QuizSubmission,
   overrideQuestion?: string,
+  webSearchMode?: WebSearchMode,
 ) {
   const key = conversationKey(ticker, period);
   const state = hydrateConversation(ticker, period);
@@ -164,7 +165,7 @@ export async function sendConversation(
       body: JSON.stringify({
         ticker, period, action,
         ...(current ? { sessionId: current.sessionId } : {}),
-        ...(action === "chat" ? { question: trimmedQuestion } : {}),
+        ...(action === "chat" ? { question: trimmedQuestion, ...(webSearchMode ? { webSearchMode } : {}) } : {}),
         ...(action === "review" && thesis ? { thesis, thesisConsent: true } : {}),
         ...(action === "grade_quiz" && quizSubmission ? { quizSubmission } : {}),
       }),

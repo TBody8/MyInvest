@@ -1,13 +1,19 @@
 import type { FundamentalPeriodType } from "./fundamentals";
 
 export type AnalysisAction = "analyze" | "chat" | "review" | "quiz" | "grade_quiz" | "debate" | "committee";
+export type WebSearchMode = "auto" | "on" | "off";
+export type WebSource = {
+  title: string;
+  url: string;
+  domain: string;
+};
 export type Evidence = {
   id: string;
   label: string;
   value: number | string | null;
   unit: string;
   period?: string;
-  origin: "published" | "calculated" | "provider" | "coverage" | "personal";
+  origin: "published" | "calculated" | "provider" | "coverage" | "personal" | "news" | "macro";
 };
 export type AnalysisSnapshot = {
   coreVersion?: string;
@@ -47,6 +53,8 @@ export type AnalysisTurn = {
   question?: string;
   quizSubmission?: QuizSubmission;
   answer: AnalysisAnswer;
+  webSearchUsed?: boolean;
+  webSources?: WebSource[];
   createdAt: string;
 };
 export type AnalysisResponse = {

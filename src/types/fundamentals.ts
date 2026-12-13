@@ -34,6 +34,8 @@ export interface CompanyProfile {
   changePercent?: number | null;
   marketCap?: number | null;
   enterpriseValue?: number | null;
+  nextEarningsDate?: string | null;
+  nextEarningsEstimated?: boolean;
   logoUrl: string;
   businessDescription?: string | null;
 }
