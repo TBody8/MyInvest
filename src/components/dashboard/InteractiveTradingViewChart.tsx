@@ -17,7 +17,12 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { Maximize2 } from "lucide-react";
-import { computeEmaSeries, computeSmaSeries } from "@/lib/technicalIndicators";
+import {
+  computeEmaSeries,
+  computePivotSupportResistance,
+  computeSmaSeries,
+  computeStrictTrendlines,
+} from "@/lib/technicalIndicators";
 
 export interface CandleData {
   timestamp: number;
@@ -56,6 +61,7 @@ export const MA_META = {
 interface InteractiveTradingViewChartProps {
   candles: CandleData[];
   currentPrice: number;
+  livePrice?: number | null;
   chartMode: "candles" | "line";
   timeframe?: string;
   currency?: string;
@@ -68,6 +74,8 @@ interface InteractiveTradingViewChartProps {
   onToggleExpand?: () => void;
   indicators?: ChartIndicatorConfig;
   resetSignal?: number;
+  showPivotLevels?: boolean;
+  showTrendlines?: boolean;
 }
 
 interface HudReadout {
@@ -109,6 +117,7 @@ function formatCompactVol(vol: number): string {
 
 export default function InteractiveTradingViewChart({
   candles,
+  livePrice = null,
   chartMode,
   timeframe = "DAY",
   currency = "USD",
@@ -117,9 +126,19 @@ export default function InteractiveTradingViewChart({
   onToggleExpand,
   indicators = DEFAULT_CHART_INDICATORS,
   resetSignal = 0,
+  showPivotLevels = false,
+  showTrendlines = false,
 }: InteractiveTradingViewChartProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
+  const mainSeriesRef = useRef<ISeriesApi<SeriesType> | null>(null);
+  const lastCandleRef = useRef<{
+    time: UTCTimestamp;
+    open: number;
+    high: number;
+    low: number;
+    close: number;
+  } | null>(null);
   const [hud, setHud] = useState<HudReadout | null>(null);
 
   // Ordenar y deduplicar por timestamp en segundos (requisito estricto de lightweight-charts)
@@ -309,26 +328,83 @@ export default function InteractiveTradingViewChart({
       mainSeries = areaSeries;
     }
 
-    // Líneas opcionales de soporte/resistencia
-    if (technicalLevels?.support) {
+    mainSeriesRef.current = mainSeries;
+    const tail = normalizedCandles[normalizedCandles.length - 1];
+    lastCandleRef.current = tail
+      ? {
+          time: Math.floor(tail.timestamp / 1000) as UTCTimestamp,
+          open: tail.open,
+          high: tail.high,
+          low: tail.low,
+          close: tail.close,
+        }
+      : null;
+
+    // Líneas opcionales de soporte/resistencia (explícitas o calculadas por pivotes)
+    const pivotSR = showPivotLevels ? computePivotSupportResistance(normalizedCandles) : null;
+    const supportPrice = technicalLevels?.support ?? pivotSR?.support?.price ?? null;
+    const resistancePrice = technicalLevels?.resistance ?? pivotSR?.resistance?.price ?? null;
+
+    if (supportPrice) {
       mainSeries.createPriceLine({
-        price: technicalLevels.support,
-        color: "rgba(16, 185, 129, 0.55)",
+        price: supportPrice,
+        color: "rgba(52, 211, 153, 0.38)",
         lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
+        lineStyle: LineStyle.Dotted,
         axisLabelVisible: true,
-        title: "Soporte",
+        axisLabelColor: "#111827",
+        axisLabelTextColor: "#6ee7b7",
+        title: "Suelo",
       });
     }
-    if (technicalLevels?.resistance) {
+    if (resistancePrice) {
       mainSeries.createPriceLine({
-        price: technicalLevels.resistance,
-        color: "rgba(244, 63, 94, 0.55)",
+        price: resistancePrice,
+        color: "rgba(251, 113, 133, 0.38)",
         lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
+        lineStyle: LineStyle.Dotted,
         axisLabelVisible: true,
+        axisLabelColor: "#111827",
+        axisLabelTextColor: "#fda4af",
         title: "Techo",
       });
+    }
+
+    // Directrices de tendencia diagonales estrictas (solo si cumplen regla de no-perforación)
+    if (showTrendlines) {
+      const trendlines = computeStrictTrendlines(normalizedCandles);
+      if (trendlines.rising && trendlines.rising.points.length >= 2) {
+        const s = chart.addSeries(LineSeries, {
+          color: "rgba(52, 211, 153, 0.55)",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        });
+        s.setData(
+          trendlines.rising.points.map((p) => ({
+            time: p.time as UTCTimestamp,
+            value: p.value,
+          })),
+        );
+      }
+      if (trendlines.falling && trendlines.falling.points.length >= 2) {
+        const s = chart.addSeries(LineSeries, {
+          color: "rgba(251, 113, 133, 0.55)",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+        });
+        s.setData(
+          trendlines.falling.points.map((p) => ({
+            time: p.time as UTCTimestamp,
+            value: p.value,
+          })),
+        );
+      }
     }
 
     // 2. Volumen (histograma en el 18% inferior)
@@ -437,6 +513,8 @@ export default function InteractiveTradingViewChart({
       ro.disconnect();
       chart.remove();
       chartRef.current = null;
+      mainSeriesRef.current = null;
+      lastCandleRef.current = null;
     };
   }, [
     normalizedCandles,
@@ -452,6 +530,8 @@ export default function InteractiveTradingViewChart({
     indicators.ema200,
     maData,
     latestHud,
+    showPivotLevels,
+    showTrendlines,
   ]);
 
   // Botón "Ajustar" desde la cabecera: recentrar rango cómodo
@@ -469,6 +549,53 @@ export default function InteractiveTradingViewChart({
     }
     chartRef.current.priceScale("right").applyOptions({ autoScale: true });
   }, [resetSignal, normalizedCandles.length, timeframe, isExpanded]);
+
+  // Actualización en vivo de la última vela/punto sin recrear el gráfico ni perder el zoom
+  useEffect(() => {
+    if (livePrice == null || !Number.isFinite(livePrice) || livePrice <= 0) return;
+    const series = mainSeriesRef.current;
+    const last = lastCandleRef.current;
+    if (!series || !last) return;
+
+    const updatedHigh = Math.max(last.high, livePrice);
+    const updatedLow = Math.min(last.low, livePrice);
+    lastCandleRef.current = {
+      ...last,
+      high: updatedHigh,
+      low: updatedLow,
+      close: livePrice,
+    };
+
+    try {
+      if (chartMode === "candles") {
+        series.update({
+          time: last.time,
+          open: last.open,
+          high: updatedHigh,
+          low: updatedLow,
+          close: livePrice,
+        });
+      } else {
+        series.update({
+          time: last.time,
+          value: livePrice,
+        });
+      }
+      setHud((prev) =>
+        prev
+          ? {
+              ...prev,
+              high: updatedHigh,
+              low: updatedLow,
+              close: livePrice,
+              isUp: livePrice >= last.open,
+            }
+          : prev
+      );
+    } catch {
+      // Ignorar si la serie ya fue desmontada
+    }
+  }, [livePrice, chartMode, normalizedCandles]);
 
   const activeMaBadges = useMemo(() => {
     if (!hud) return [];

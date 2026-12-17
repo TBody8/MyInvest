@@ -6,6 +6,7 @@ import { X, Target, Calendar, Minimize2, SlidersHorizontal, RotateCcw, Check } f
 import { T212Position } from "@/types/trading212";
 import { formatEur, formatPct, formatUsd, cleanTicker } from "@/lib/utils";
 import MotionPanel from "@/components/ui/MotionPanel";
+import { useLiveAssetQuote } from "@/lib/useLiveAssetQuote";
 import InteractiveTradingViewChart, {
   CandleData,
   ChartIndicatorConfig,
@@ -127,6 +128,8 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
     enabled: Boolean(ticker && position),
     staleTime: 60 * 1000,
   });
+
+  const { livePrice } = useLiveAssetQuote(ticker, Boolean(ticker && position));
 
   if (!position) return null;
 
@@ -398,7 +401,8 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
           ) : (
             <InteractiveTradingViewChart
               candles={candles}
-              currentPrice={currentAssetPrice}
+              currentPrice={livePrice ?? currentAssetPrice}
+              livePrice={livePrice}
               chartMode={chartMode}
               timeframe={timeframe}
               currency={currency}
@@ -417,15 +421,15 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
   // 2. MODO RESUMIDO DE FICHA TÉCNICA (DRAWER ESTÁNDAR)
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm"
+      className="fixed inset-0 z-[120] h-[100dvh] flex items-center justify-center pt-[max(16px,calc(env(safe-area-inset-top)+8px))] pb-[max(12px,env(safe-area-inset-bottom))] px-3 sm:p-4 bg-black/80 backdrop-blur-sm"
       onClick={onClose}
     >
-      <MotionPanel variant="sheet" className="w-full max-w-lg">
+      <MotionPanel variant="sheet" className="w-full max-w-lg max-h-full flex flex-col">
         <div
           role="dialog"
           aria-modal="true"
           aria-label={`Detalle de ${ticker}`}
-          className="w-full bg-[#0e131f] border border-white/[0.1] rounded-2xl p-4 sm:p-5 shadow-2xl overflow-y-auto max-h-[92vh] font-mono text-xs text-zinc-100 space-y-4"
+          className="w-full bg-[#0e131f] border border-white/[0.1] rounded-2xl p-4 sm:p-5 shadow-2xl overflow-y-auto overscroll-contain max-h-full font-mono text-xs text-zinc-100 space-y-4"
           onClick={(e) => e.stopPropagation()}
         >
         {/* Header de la Ficha Técnica */}
@@ -550,7 +554,8 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
           ) : (
             <InteractiveTradingViewChart
               candles={candles}
-              currentPrice={currentAssetPrice}
+              currentPrice={livePrice ?? currentAssetPrice}
+              livePrice={livePrice}
               chartMode={chartMode}
               timeframe={timeframe}
               currency={currency}
