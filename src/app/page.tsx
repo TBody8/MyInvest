@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Header from "@/components/Header";
+import GlobalAiCopilotDrawer from "@/components/GlobalAiCopilotDrawer";
 import KpiHeader from "@/components/dashboard/KpiHeader";
 import ProfitChart from "@/components/dashboard/ProfitChart";
 import SecondaryMetrics from "@/components/dashboard/SecondaryMetrics";
@@ -58,6 +59,7 @@ export default function DashboardPage() {
   const [currentBroker, setCurrentBroker] = useState<BrokerFilter>("all");
   const [chartTimeframe, setChartTimeframe] = useState<Timeframe>("M");
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isRevolutModalOpen, setIsRevolutModalOpen] = useState(false);
   const [editingRevolutPosition, setEditingRevolutPosition] = useState<T212Position | null>(null);
   const [isRefreshedRecently, setIsRefreshedRecently] = useState(false);
@@ -136,6 +138,8 @@ export default function DashboardPage() {
         isRefreshedRecently={isRefreshedRecently}
         onRefresh={handleManualRefresh}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenCopilot={() => setIsCopilotOpen(true)}
+        copilotOpen={isCopilotOpen}
         onOpenRevolutAdd={() => {
           setEditingRevolutPosition(null);
           setIsRevolutModalOpen(true);
@@ -333,6 +337,14 @@ export default function DashboardPage() {
           positions={data?.positions ?? []}
         />
       )}
+
+      {/* Copiloto IA Global (Cartera + Histórico + Macro + Radar + Web) */}
+      <GlobalAiCopilotDrawer
+        open={isCopilotOpen}
+        onClose={() => setIsCopilotOpen(false)}
+        currentBroker={currentBroker}
+        dashboardData={data}
+      />
     </div>
   );
 }

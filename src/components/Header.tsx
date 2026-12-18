@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { RefreshCw, SlidersHorizontal, Plus, Check, Activity, Compass, BarChart3 } from "lucide-react";
+import { RefreshCw, SlidersHorizontal, Plus, Check, Activity, Compass, BarChart3, Sparkles } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import PortfolioSwitcher from "@/components/PortfolioSwitcher";
@@ -16,6 +16,8 @@ interface HeaderProps {
   isRefreshedRecently?: boolean;
   onRefresh: () => void;
   onOpenSettings: () => void;
+  onOpenCopilot?: () => void;
+  copilotOpen?: boolean;
   onOpenRevolutAdd: () => void;
   activeTab?: "portfolio" | "map" | "macro" | "fundamentals" | "plan";
   onSelectTab?: (tab: "portfolio" | "map" | "macro" | "fundamentals") => void;
@@ -30,6 +32,8 @@ export default function Header({
   isRefreshedRecently = false,
   onRefresh,
   onOpenSettings,
+  onOpenCopilot,
+  copilotOpen,
   onOpenRevolutAdd,
   activeTab = "portfolio",
   onSelectTab,
@@ -141,6 +145,24 @@ export default function Header({
             >
               <Plus className="w-3 h-3 text-sky-400" />
               <span>Añadir</span>
+            </button>
+          )}
+
+          {/* Botón discreto Copiloto IA global */}
+          {onOpenCopilot && (
+            <button
+              type="button"
+              onClick={onOpenCopilot}
+              title="Copiloto IA (Cartera, Macro y Radar)"
+              aria-label="Abrir Copiloto IA"
+              aria-expanded={!!copilotOpen}
+              className={`w-8 h-8 rounded-md flex items-center justify-center active:scale-95 transition-[color,background-color,border-color,transform] duration-150 ${
+                copilotOpen
+                  ? "bg-violet-500/20 text-violet-200 border border-violet-400/35"
+                  : "text-violet-300/85 hover:text-violet-200 hover:bg-violet-500/10"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           )}
 
