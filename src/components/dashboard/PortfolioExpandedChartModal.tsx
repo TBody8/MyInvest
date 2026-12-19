@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AreaSeries,
@@ -350,13 +352,14 @@ export default function PortfolioExpandedChartModal({
     : [];
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Gráfico expandido de cartera"
-      className="fixed inset-0 z-50 flex flex-col bg-[#070a10] p-2 sm:p-3.5 landscape:p-1.5 font-mono text-zinc-100 select-none overflow-hidden h-[100dvh] max-h-[100dvh]"
-      onClick={(e) => e.stopPropagation()}
-    >
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Gráfico expandido de cartera"
+        className="fixed inset-0 z-[120] flex flex-col bg-[#070a10] pt-[max(8px,env(safe-area-inset-top))] pb-[max(8px,env(safe-area-inset-bottom))] px-2 sm:p-3.5 sm:pt-[max(14px,env(safe-area-inset-top))] landscape:p-1.5 font-mono text-zinc-100 select-none overflow-hidden h-[100dvh] max-h-[100dvh]"
+        onClick={(e) => e.stopPropagation()}
+      >
       {/* Cabecera compacta en 2 filas (limpia en 390px móvil) */}
       <div className="flex flex-col gap-1.5 pb-2 landscape:pb-1 border-b border-white/[0.06] shrink-0">
         {/* Fila 1: Título + valor actual + cerrar */}
@@ -532,6 +535,7 @@ export default function PortfolioExpandedChartModal({
           </div>
         )}
       </div>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import { useState, useMemo, useEffect } from "react";
 import { T212Position, BrokerFilter } from "@/types/trading212";
 import { formatEur, cleanTicker, isETF } from "@/lib/utils";
@@ -632,13 +634,14 @@ export default function PortfolioMapTab({
 
       {/* 5. MODAL INTERACTIVO DE REASIGNACIÓN EN 1 CLIC */}
       {selectedPosForReassign && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="reassign-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm overflow-y-auto"
-          onClick={() => setSelectedPosForReassign(null)}
-        >
+        <ModalPortal>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reassign-modal-title"
+            className="fixed inset-0 z-[120] h-[100dvh] flex items-center justify-center pt-[max(16px,calc(env(safe-area-inset-top)+8px))] pb-[max(12px,env(safe-area-inset-bottom))] px-3 sm:p-4 bg-black/85 backdrop-blur-sm overflow-y-auto"
+            onClick={() => setSelectedPosForReassign(null)}
+          >
           <MotionPanel
             variant="modal"
             className="w-full max-w-sm bg-[#0e1320] border border-white/[0.12] rounded-2xl p-4 sm:p-5 shadow-2xl font-mono text-xs text-zinc-100 space-y-3.5"
@@ -718,7 +721,8 @@ export default function PortfolioMapTab({
               </div>
             </div>
           </MotionPanel>
-        </div>
+          </div>
+        </ModalPortal>
       )}
     </div>
   );

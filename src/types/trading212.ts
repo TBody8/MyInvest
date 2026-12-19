@@ -121,6 +121,13 @@ export interface DashboardData {
   accountSummary: {
     totalValue: number;
     totalInvested: number;
+    freeCash?: number;
+    revolutFreeCash?: {
+      effectiveAmount: number;
+      autoAmount: number;
+      manualAmount: number | null;
+      source: "manual" | "auto" | "none";
+    };
     realProfit: number;
     realProfitPct: number;
     unrealizedProfit: number;

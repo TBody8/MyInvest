@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import { useState, useEffect, useRef } from "react";
 import { X, Trash2, Check, AlertCircle, FileSpreadsheet, Search, Loader2, Calendar } from "lucide-react";
 import { T212Position } from "@/types/trading212";
@@ -308,18 +310,19 @@ export default function RevolutAddModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <MotionPanel variant="modal" className="w-full max-w-sm">
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={isEditing ? "Editar posición Revolut" : "Añadir compra Revolut"}
-          className="w-full max-h-[90dvh] overflow-y-auto bg-[#0e131f] border border-white/[0.08] rounded-xl p-4 shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[120] h-[100dvh] flex items-center justify-center pt-[max(16px,calc(env(safe-area-inset-top)+8px))] pb-[max(12px,env(safe-area-inset-bottom))] px-4 bg-black/75 backdrop-blur-sm"
+        onClick={onClose}
+      >
+        <MotionPanel variant="modal" className="w-full max-w-sm max-h-full">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={isEditing ? "Editar posición Revolut" : "Añadir compra Revolut"}
+            className="w-full max-h-full overflow-y-auto overscroll-contain bg-[#0e131f] border border-white/[0.08] rounded-xl p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
         {/* Header con botón minimalista de líneas discontinuas para importar CSV */}
         <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06] mb-3">
           <div className="flex items-center gap-2 flex-wrap">
@@ -518,8 +521,9 @@ export default function RevolutAddModal({
             </button>
           </div>
         </form>
-        </div>
-      </MotionPanel>
-    </div>
+          </div>
+        </MotionPanel>
+      </div>
+    </ModalPortal>
   );
 }

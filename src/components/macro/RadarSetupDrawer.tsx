@@ -15,7 +15,9 @@ import {
   Send,
   Loader2,
   Check,
+  ExternalLink,
 } from "lucide-react";
+import { getTrading212InstrumentUrl } from "@/lib/trading212Links";
 import InteractiveTradingViewChart, {
   DEFAULT_CHART_INDICATORS,
   type CandleData,
@@ -379,6 +381,17 @@ export default function RadarSetupDrawer({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <a
+              href={getTrading212InstrumentUrl(item.ticker)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Abrir ${item.ticker} en Trading 212`}
+              title={`Abrir ${item.ticker} en Trading 212`}
+              className="h-7 sm:h-8 px-2 rounded-lg border border-sky-400/25 bg-sky-500/[0.08] hover:bg-sky-500/15 text-sky-200 hover:text-white inline-flex items-center gap-1 text-[10.5px] font-mono font-medium transition-colors"
+            >
+              <span>T212</span>
+              <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+            </a>
             <button
               type="button"
               onClick={() => onToggleWatchlist(item.ticker)}

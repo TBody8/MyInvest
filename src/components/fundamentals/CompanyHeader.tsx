@@ -9,7 +9,9 @@ import {
   Loader2,
   Briefcase,
   Calendar,
+  ExternalLink,
 } from "lucide-react";
+import { getTrading212InstrumentUrl } from "@/lib/trading212Links";
 import {
   CompanyProfile,
   FundamentalPeriodType,
@@ -166,6 +168,18 @@ export default function CompanyHeader({
           )}
 
           <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
+
+          <a
+            href={getTrading212InstrumentUrl(profile.ticker)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Abrir ${profile.ticker} en Trading 212`}
+            title={`Abrir ${profile.ticker} en Trading 212`}
+            className="h-9 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-sky-400/35 text-zinc-200 hover:text-white inline-flex items-center gap-1.5 text-[11px] font-mono font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70"
+          >
+            <span>T212</span>
+            <ExternalLink className="w-3 h-3 text-sky-300 shrink-0" aria-hidden="true" />
+          </a>
 
           {onOpenTechnicalChart && (
             <button

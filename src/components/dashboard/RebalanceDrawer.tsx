@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -353,18 +355,19 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
   if (!isOpen) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center sm:items-center bg-black/85 backdrop-blur-md overflow-hidden"
-      onClick={onClose}
-    >
-      <MotionPanel variant="sheet" className="w-full max-w-5xl">
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Rebalanceador Inteligente de Cartera"
-          className="w-full h-[92dvh] sm:h-auto sm:max-h-[90vh] bg-[#080b11] border border-white/10 rounded-t-2xl sm:rounded-2xl flex flex-col shadow-2xl overflow-hidden font-mono text-xs text-zinc-100"
-          onClick={(e) => e.stopPropagation()}
-        >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[120] h-[100dvh] flex flex-col justify-end sm:justify-center sm:items-center pt-[max(20px,calc(env(safe-area-inset-top)+12px))] sm:p-4 bg-black/85 backdrop-blur-md overflow-hidden"
+        onClick={onClose}
+      >
+        <MotionPanel variant="sheet" className="w-full max-w-5xl max-h-full flex flex-col">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Rebalanceador Inteligente de Cartera"
+            className="w-full h-full max-h-full sm:h-auto sm:max-h-[90dvh] bg-[#080b11] border border-white/10 rounded-t-2xl sm:rounded-2xl flex flex-col shadow-2xl overflow-hidden font-mono text-xs text-zinc-100"
+            onClick={(e) => e.stopPropagation()}
+          >
         {/* Píldora de agarre táctil en móvil */}
         <div className="w-10 h-1 bg-white/20 rounded-full mx-auto my-1.5 sm:hidden shrink-0" />
 
@@ -709,8 +712,9 @@ export default function RebalanceDrawer({ isOpen, onClose, positions }: Rebalanc
             </p>
           </div>
         </div>
-        </div>
-      </MotionPanel>
-    </div>
+          </div>
+        </MotionPanel>
+      </div>
+    </ModalPortal>
   );
 }

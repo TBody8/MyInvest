@@ -220,6 +220,7 @@ export default function GlobalAiCopilotDrawer({
       summary: {
         totalValue: acc?.totalValue,
         totalInvested: acc?.totalInvested,
+        freeCash: acc?.freeCash,
         realProfit: acc?.realProfit,
         realProfitPct: acc?.realProfitPct,
         unrealizedProfit: acc?.unrealizedProfit,
@@ -369,8 +370,8 @@ export default function GlobalAiCopilotDrawer({
                   Pregúntame sobre tus inversiones o el mercado
                 </p>
                 <p className="text-[11px] text-zinc-400 leading-relaxed">
-                  Leo en vivo tu cartera ({dashboardData?.positions?.length ?? 0} posiciones), tu
-                  histórico real, el estado Macro y los mejores setups del Radar.
+                  Pregúntame cualquier duda de bolsa, empresas o estrategia, o sobre tu cartera (
+                  {dashboardData?.positions?.length ?? 0} posiciones), histórico, Macro y Radar.
                 </p>
               </div>
 

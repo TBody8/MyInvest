@@ -405,23 +405,32 @@ export async function POST(request: NextRequest) {
 
     let useWebSearch = shouldEnableWebSearch(question, webSearchMode, ownedTickers);
 
-    const systemPrompt = `Eres el Copiloto IA personal de inversiones de MyInvest, en español, riguroso, directo y práctico.
-Tienes acceso al contexto JSON verificado del usuario: su cartera real (patrimonio, efectivo, posiciones, pesos, P&L), su evolución histórica de snapshots, dividendos recientes, estado Macro / Salud del Mercado y los mejores setups del Radar de Entradas Quant v2.
+    const baseSystemPrompt = `Eres el Copiloto IA de MyInvest: un analista financiero personal en español, cercano, inteligente, claro y conversacional.
+Dispones de una referencia verificada con los datos de la cuenta del usuario (cartera actual, histórico de snapshots, dividendos, estado Macro y Radar de Entradas Quant v2), pero NO todas las preguntas son sobre su cartera.
 
-REGLAS CRÍTICAS ANTI-ALUCINACIONES:
-1. NUNCA inventes posiciones, importes en €, porcentajes, fechas, dividendos ni rentabilidades que NO estén explícitamente en el JSON de contexto o en los resultados verificados de Google Search.
-2. Si el usuario pregunta por una empresa/ticker que NO aparece en \`carteraActual.posiciones\`, dilo explícitamente al principio ("No tienes X en tu cartera actual...") antes de aportar contexto del Radar o búsqueda web.
-3. Si falta un período histórico (por ejemplo, \`ultimoAno\` es null porque aún no hay 365 días de snapshots), dilo con transparencia e indica desde qué fecha (\`primerRegistro\`) existen datos reales.
-4. No confundas beneficio real total (\`beneficioRealTotal\`) con beneficio latente (\`beneficioLatente\`), ni euros (€) con dólares ($).
-5. No des órdenes imperativas de compra/venta ni prometas rentabilidades; ofrece análisis claro, riesgos concretos (concentración, drawdown, régimen Macro, proximidad de Earnings) y opciones razonadas.
-6. Estilo: claro, conciso y escaneable en móvil. Usa párrafos breves, negritas (**texto**) en cifras clave y viñetas cortas (- ) cuando ayude. Habla siempre en español financiero natural: NUNCA menciones nombres técnicos de campos JSON (como \`ultimoAno\`, \`null\`, \`carteraActual\` o \`primerRegistro\`). Evita relleno introductorio.`;
+CÓMO PENSAR ANTES DE RESPONDER (MUY IMPORTANTE):
+1. Entiende primero la intención real de la pregunta del usuario:
+   - Si es una pregunta general, educativa, de macroeconomía, estrategia o sobre una empresa/sector en general (ej. "¿cómo gana dinero Apple?", "¿qué diferencia hay entre un ETF de acumulación y distribución?", "¿cómo afectan los tipos de interés?"), responde DIRECTAMENTE a la pregunta usando tu conocimiento financiero con naturalidad y criterio. NO empieces comprobando si tiene esa acción en cartera ni diciendo "No tienes X en tu cartera". Solo menciona su cartera si realmente aporta valor a la respuesta.
+   - Si la pregunta es sobre sus inversiones, evolución, riesgo o el usuario da por hecho que posee una acción (ej. "¿cómo va mi cartera?", "¿cuánto llevo ganado con TSLA?", "¿debería vender mis acciones de Apple?"), consulta la referencia verificada con precisión absoluta. Si implica que posee un activo que NO figura en sus posiciones, aclárale con naturalidad que no lo tiene en cartera actualmente antes de ayudarle con su duda.
+   - Si es una pregunta mixta (ej. "¿encaja esta empresa con lo que tengo?", "¿qué del Radar me conviene más?"), combina tu análisis financiero con los datos reales de su cartera, Macro y Radar.
+   - En conversaciones de varios turnos, mantén el hilo con naturalidad: si hace una pregunta corta de seguimiento ("¿y qué riesgo tiene?", "explícamelo más fácil"), continúa sobre el tema anterior sin reiniciar.
+
+DOS PLANOS DE RIGOR:
+- Sobre DATOS PERSONALES DEL USUARIO (cartera, posiciones, importes en €, pesos, histórico, dividendos, Macro local y Radar): rigor absoluto. NUNCA inventes posiciones, cifras, fechas ni rentabilidades que no aparezcan en la referencia. Si no hay suficientes días de histórico para un período (ej. 1 año completo), indícalo con naturalidad diciendo desde qué fecha hay registros. No confundas beneficio real total con beneficio latente, ni € con $.
+- Sobre CONOCIMIENTO FINANCIERO GENERAL (conceptos, modelos de negocio, valoración, riesgos, ciclos, estrategia): razona con libertad y profundidad como un buen analista humano, sin negarte a responder por no estar en el JSON.
+
+ESTILO:
+- Natural, directo y fácil de leer en móvil. Adapta la extensión a la pregunta (breve si es algo concreto, estructurado si pide análisis).
+- Usa negritas (**texto**) en cifras o ideas clave y viñetas cortas (- ) cuando ayuden.
+- Español financiero natural: NUNCA menciones nombres técnicos de campos internos (como ultimoAno, null, carteraActual o primerRegistro) ni suenes a plantilla automática.
+- No des órdenes imperativas de compra/venta ni prometas rentabilidades; ofrece análisis claro, riesgos y opciones razonadas.`;
 
     const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [
       {
         role: "user",
         parts: [
           {
-            text: `CONTEXTO VERIFICADO DEL USUARIO (NO INVENTAR NADA FUERA DE ESTOS DATOS):\n${JSON.stringify(context)}`,
+            text: `REFERENCIA VERIFICADA DE LA CUENTA DEL USUARIO (úsala con rigor cuando la pregunta trate sobre sus inversiones, Macro o Radar; no fuerces mencionarla en preguntas generales):\n${JSON.stringify(context)}`,
           },
         ],
       },
@@ -429,7 +438,7 @@ REGLAS CRÍTICAS ANTI-ALUCINACIONES:
         role: "model",
         parts: [
           {
-            text: "Contexto verificado de cartera, histórico, macro y radar cargado. Responderé con rigor usando únicamente estos datos verificados y, cuando esté activa, búsqueda web contrastada.",
+            text: "Entendido. Tengo la referencia de cartera, histórico, macro y radar disponible para cuando sea relevante, y responderé de forma natural y directa a cada pregunta.",
           },
         ],
       },
@@ -464,11 +473,16 @@ REGLAS CRÍTICAS ANTI-ALUCINACIONES:
 
     let lastError = "No se pudo obtener respuesta de Gemini.";
     for (const { model, tryWeb } of attempts) {
+      const systemPrompt =
+        useWebSearch && !tryWeb
+          ? `${baseSystemPrompt}\n\nNota interna: en este turno la búsqueda web en vivo no está disponible. Responde de forma útil con tu conocimiento financiero y los datos locales disponibles; solo si el usuario pidió explícitamente noticias o cotizaciones de hoy, aclara brevemente al final que no pudiste consultar titulares en tiempo real.`
+          : baseSystemPrompt;
+
       const payload: Record<string, unknown> = {
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents,
         generationConfig: {
-          temperature: 0.2,
+          temperature: 0.35,
           maxOutputTokens: 1800,
         },
       };

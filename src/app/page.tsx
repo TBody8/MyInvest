@@ -229,6 +229,8 @@ export default function DashboardPage() {
               {/* 1. Héroe Tipográfico: Beneficio Real de la cartera activa */}
               <KpiHeader
                 summary={data.accountSummary}
+                canEditRevolutCash={currentBroker !== "t212"}
+                onCashUpdated={() => refetch()}
                 profitLabel={
                   currentBroker === "t212" || (currentBroker === "revolut" && data.revolutHasCashFlows)
                     ? "Beneficio desde aportaciones"

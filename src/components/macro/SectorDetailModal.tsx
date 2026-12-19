@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import { useEffect } from "react";
 import { X, Layers, Building2, CheckCircle2, ArrowRight } from "lucide-react";
 import { SectorItem } from "@/app/api/macro/sectors/route";
@@ -199,17 +201,18 @@ export default function SectorDetailModal({
   const isPos1W = sector.weekReturn >= 0;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sector-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto"
-      onClick={onClose}
-    >
-      <MotionPanel
-        variant="modal"
-        className="w-full max-w-lg bg-[#0e1320] border border-white/[0.12] rounded-2xl p-4 sm:p-5 shadow-2xl overflow-y-auto max-h-[90vh] font-mono text-xs text-zinc-100"
+    <ModalPortal>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sector-modal-title"
+        className="fixed inset-0 z-[120] h-[100dvh] flex items-center justify-center pt-[max(16px,calc(env(safe-area-inset-top)+8px))] pb-[max(12px,env(safe-area-inset-bottom))] px-3 sm:p-4 bg-black/80 backdrop-blur-md"
+        onClick={onClose}
       >
+        <MotionPanel
+          variant="modal"
+          className="w-full max-w-lg max-h-full bg-[#0e1320] border border-white/[0.12] rounded-2xl p-4 sm:p-5 shadow-2xl overflow-y-auto overscroll-contain font-mono text-xs text-zinc-100"
+        >
         <div className="space-y-4" onClick={(e) => e.stopPropagation()}>
           {/* 1. Cabecera */}
           <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.06]">
@@ -353,7 +356,8 @@ export default function SectorDetailModal({
             </button>
           </div>
         </div>
-      </MotionPanel>
-    </div>
+        </MotionPanel>
+      </div>
+    </ModalPortal>
   );
 }

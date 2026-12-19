@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -440,13 +442,14 @@ export default function VixCompareChart() {
 
       {/* Modal Pantalla Completa / Expandida */}
       {isExpanded && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Comparativa ampliada Índice vs CBOE VIX"
-          className="fixed inset-0 z-50 flex flex-col bg-[#080b11] p-2 sm:p-4 landscape:p-1 font-mono text-zinc-100 overflow-hidden h-[100dvh] max-h-[100dvh]"
-          onClick={() => setIsExpanded(false)}
-        >
+        <ModalPortal>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Comparativa ampliada Índice vs CBOE VIX"
+            className="fixed inset-0 z-[120] flex flex-col bg-[#080b11] pt-[max(8px,env(safe-area-inset-top))] pb-[max(8px,env(safe-area-inset-bottom))] px-2 sm:p-4 sm:pt-[max(16px,env(safe-area-inset-top))] landscape:p-1 font-mono text-zinc-100 overflow-hidden h-[100dvh] max-h-[100dvh]"
+            onClick={() => setIsExpanded(false)}
+          >
           <div
             className="w-full h-full flex flex-col justify-between"
             onClick={(e) => e.stopPropagation()}
@@ -493,6 +496,7 @@ export default function VixCompareChart() {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </>
   );

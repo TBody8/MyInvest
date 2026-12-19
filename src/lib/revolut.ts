@@ -4,6 +4,68 @@ import { T212Position, T212Transaction, Timeframe, ChartPoint, DashboardData } f
 import type { ImportedCashFlow } from "@/lib/revolutCsv";
 
 export const REVOLUT_CASH_FLOWS_KEY = "revolut-cash-flows-v1";
+export const REVOLUT_CASH_OVERRIDE_KEY = "revolut-cash-override-v1";
+
+export interface RevolutFreeCashInfo {
+  effectiveAmount: number;
+  autoAmount: number;
+  manualAmount: number | null;
+  source: "manual" | "auto" | "none";
+}
+
+export async function getRevolutCashOverride(): Promise<number | null> {
+  const row = await prisma.appSetting.findUnique({ where: { key: REVOLUT_CASH_OVERRIDE_KEY } });
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.value);
+    const amt = typeof parsed?.amount === "number" ? parsed.amount : Number(parsed);
+    return Number.isFinite(amt) && amt >= 0 ? Number(amt.toFixed(2)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function computeRevolutAutoFreeCash(
+  cashFlows: T212Transaction[],
+  trades: DatedRevolutTrade[]
+): number {
+  if (cashFlows.length === 0) return 0;
+  const netCashFlows = cashFlows.reduce((sum, tx) => sum + tx.amount, 0);
+  let totalBought = 0;
+  let totalSold = 0;
+  for (const t of trades) {
+    if (t.type === "BUY") totalBought += t.totalEur;
+    else if (t.type === "SELL") totalSold += t.totalEur;
+  }
+  const estimated = netCashFlows - totalBought + totalSold;
+  return estimated > 0.01 ? Number(estimated.toFixed(2)) : 0;
+}
+
+export async function getRevolutFreeCash(
+  prefetchedCashFlows?: T212Transaction[],
+  prefetchedTrades?: DatedRevolutTrade[]
+): Promise<RevolutFreeCashInfo> {
+  const [cashFlows, trades, manualAmount] = await Promise.all([
+    prefetchedCashFlows ? Promise.resolve(prefetchedCashFlows) : getRevolutCashFlows(),
+    prefetchedTrades ? Promise.resolve(prefetchedTrades) : getRevolutTrades().then((r) => r.trades),
+    getRevolutCashOverride(),
+  ]);
+  const autoAmount = computeRevolutAutoFreeCash(cashFlows, trades);
+  if (manualAmount !== null) {
+    return {
+      effectiveAmount: manualAmount,
+      autoAmount,
+      manualAmount,
+      source: "manual",
+    };
+  }
+  return {
+    effectiveAmount: autoAmount,
+    autoAmount,
+    manualAmount: null,
+    source: cashFlows.length > 0 ? "auto" : "none",
+  };
+}
 
 export async function getRevolutCashFlows(): Promise<T212Transaction[]> {
   const row = await prisma.appSetting.findUnique({ where: { key: REVOLUT_CASH_FLOWS_KEY } });

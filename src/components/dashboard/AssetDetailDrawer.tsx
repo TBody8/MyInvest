@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { X, Target, Calendar, Minimize2, SlidersHorizontal, RotateCcw, Check } from "lucide-react";
@@ -196,13 +198,14 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
     ];
 
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Gráfico expandido de ${ticker}`}
-        className="fixed inset-0 z-50 flex flex-col bg-[#070a10] p-2 sm:p-3.5 landscape:p-1.5 font-mono text-zinc-100 select-none overflow-hidden h-[100dvh] max-h-[100dvh]"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <ModalPortal>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Gráfico expandido de ${ticker}`}
+          className="fixed inset-0 z-[120] flex flex-col bg-[#070a10] pt-[max(8px,env(safe-area-inset-top))] pb-[max(8px,env(safe-area-inset-bottom))] px-2 sm:p-3.5 sm:pt-[max(14px,env(safe-area-inset-top))] landscape:p-1.5 font-mono text-zinc-100 select-none overflow-hidden h-[100dvh] max-h-[100dvh]"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* Cabecera superior limpia en 2 filas compactas (móvil) / 1-2 filas (desktop) */}
         <div className="flex flex-col gap-1.5 pb-2 landscape:pb-1 border-b border-white/[0.06] shrink-0">
           {/* Fila 1: Identidad + precio + cerrar */}
@@ -415,15 +418,17 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
           )}
         </div>
       </div>
+      </ModalPortal>
     );
   }
 
   // 2. MODO RESUMIDO DE FICHA TÉCNICA (DRAWER ESTÁNDAR)
   return (
-    <div
-      className="fixed inset-0 z-[120] h-[100dvh] flex items-center justify-center pt-[max(16px,calc(env(safe-area-inset-top)+8px))] pb-[max(12px,env(safe-area-inset-bottom))] px-3 sm:p-4 bg-black/80 backdrop-blur-sm"
-      onClick={onClose}
-    >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[120] h-[100dvh] flex items-center justify-center pt-[max(16px,calc(env(safe-area-inset-top)+8px))] pb-[max(12px,env(safe-area-inset-bottom))] px-3 sm:p-4 bg-black/80 backdrop-blur-sm"
+        onClick={onClose}
+      >
       <MotionPanel variant="sheet" className="w-full max-w-lg max-h-full flex flex-col">
         <div
           role="dialog"
@@ -654,6 +659,7 @@ export default function AssetDetailDrawer({ position, onClose, marketOnly = fals
         </div>
         </div>
       </MotionPanel>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }

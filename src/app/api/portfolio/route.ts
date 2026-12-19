@@ -13,7 +13,7 @@ import {
   computeMonthlyHeatmapFromPoints,
 } from "@/lib/calculations";
 import { buildRealPortfolioHistory, clearCandleCache } from "@/lib/marketHistory";
-import { getRevolutPositions, getRevolutChartPoints, getRevolutTrades, getRevolutCashFlows } from "@/lib/revolut";
+import { getRevolutPositions, getRevolutChartPoints, getRevolutTrades, getRevolutCashFlows, getRevolutFreeCash, type RevolutFreeCashInfo } from "@/lib/revolut";
 import { clearQuoteCache, getLiveEurUsdRate } from "@/lib/quotes";
 import {
   calculatePortfolioDiversification,
@@ -138,6 +138,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     let t212Positions: T212Position[] = [];
     let t212TotalValue = 0;
     let t212Invested = 0;
+    let t212FreeCash = 0;
     let t212RealProfit = 0;
     let t212RealProfitPct = 0;
     let t212ChartData: Record<Timeframe, ChartPoint[]> = {} as Record<Timeframe, ChartPoint[]>;
@@ -176,6 +177,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       }
 
       t212TotalValue = sumRes.total;
+      t212FreeCash = Math.max(0, Number((sumRes.cash?.free ?? 0).toFixed(2)));
       const t212ProfitCalc = calculateRealProfit({
         totalValue: t212TotalValue,
         totalInvested: t212Invested,
@@ -220,6 +222,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     let revolutCashFlows: T212Transaction[] = [];
     let revolutHasCashFlows = false;
     let revolutTotalValue = 0;
+    let revolutFreeCashInfo: RevolutFreeCashInfo | undefined;
     let revolutInvested = 0;
     let revolutProfit = 0;
     let revolutProfitPct = 0;
@@ -235,13 +238,17 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       revolutTrades = history.trades;
       revolutPositions = positions;
       revolutCashFlows = cashFlows;
-      revolutTotalValue = revolutPositions.reduce((acc, p) => acc + (p.currentValue || 0), 0);
+      revolutFreeCashInfo = await getRevolutFreeCash(revolutCashFlows, revolutTrades);
+      const revolutPositionsValue = revolutPositions.reduce((acc, p) => acc + (p.currentValue || 0), 0);
+      revolutTotalValue = Number((revolutPositionsValue + revolutFreeCashInfo.effectiveAmount).toFixed(2));
       const openPositionsCost = revolutPositions.reduce((acc, p) => acc + (p.totalCost || 0), 0);
       const netRevolutCash = revolutCashFlows.reduce((sum, tx) => sum + tx.amount, 0);
       revolutHasCashFlows = revolutCashFlows.length > 0 && netRevolutCash > 0;
       revolutInvested = revolutHasCashFlows ? Number(netRevolutCash.toFixed(2)) : openPositionsCost;
       revolutPositions = revolutPositions.map(p => ({
-        ...p, capitalWeightPct: capitalWeight(p, revolutInvested) ?? undefined,
+        ...p,
+        weightPct: revolutTotalValue > 0 ? Number((((p.currentValue || 0) / revolutTotalValue) * 100).toFixed(2)) : 0,
+        capitalWeightPct: capitalWeight(p, revolutInvested) ?? undefined,
       }));
       revolutProfit = revolutTotalValue - revolutInvested;
       revolutProfitPct = revolutInvested > 0 ? (revolutProfit / revolutInvested) * 100 : 0;
@@ -276,6 +283,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     let finalPositions: T212Position[];
     let finalTotalValue: number;
     let finalTotalInvested: number;
+    let finalFreeCash: number;
     let finalRealProfit: number;
     let finalRealProfitPct: number;
     let finalDailyChange: { amount: number | null; pct: number | null };
@@ -284,6 +292,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       finalPositions = t212Positions;
       finalTotalValue = t212TotalValue;
       finalTotalInvested = t212Invested;
+      finalFreeCash = t212FreeCash;
       finalRealProfit = t212RealProfit;
       finalRealProfitPct = t212RealProfitPct;
       finalDailyChange = computeDailyChangeFromPositions(t212Positions, finalTotalValue);
@@ -291,6 +300,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       finalPositions = revolutPositions;
       finalTotalValue = revolutTotalValue;
       finalTotalInvested = revolutInvested;
+      finalFreeCash = revolutFreeCashInfo?.effectiveAmount ?? 0;
       finalRealProfit = revolutProfit;
       finalRealProfitPct = revolutProfitPct;
       finalDailyChange = computeDailyChangeFromPositions(revolutPositions, finalTotalValue);
@@ -298,6 +308,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       // "all" - TOTAL CONSOLIDADO (T212 + REVOLUT)
       finalTotalValue = t212TotalValue + revolutTotalValue;
       finalTotalInvested = t212Invested + revolutInvested;
+      finalFreeCash = t212FreeCash + (revolutFreeCashInfo?.effectiveAmount ?? 0);
       finalRealProfit = finalTotalValue - finalTotalInvested;
       finalRealProfitPct = finalTotalInvested > 0 ? (finalRealProfit / finalTotalInvested) * 100 : 0;
 
@@ -450,6 +461,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       accountSummary: {
         totalValue: Number(finalTotalValue.toFixed(2)),
         totalInvested: Number(finalTotalInvested.toFixed(2)),
+        freeCash: Number(finalFreeCash.toFixed(2)),
+        revolutFreeCash: broker !== "t212" ? revolutFreeCashInfo : undefined,
         realProfit: Number(finalRealProfit.toFixed(2)),
         realProfitPct: Number(finalRealProfitPct.toFixed(2)),
         unrealizedProfit: Number(finalPositions.reduce((sum, pos) => sum + (pos.ppl || 0), 0).toFixed(2)),

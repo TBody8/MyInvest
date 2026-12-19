@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, Search, X } from "lucide-react";
@@ -242,17 +244,18 @@ export default function MetricCompareModal({
   const latestPeer = [...mergedSeries].reverse().find((r) => r.peer != null)?.peer ?? null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Comparar ${metricLabel}`}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4"
-      onClick={onClose}
-    >
+    <ModalPortal>
       <div
-        className="w-full sm:max-w-2xl max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl border border-white/[0.1] bg-[#0e131f] p-4 sm:p-6 space-y-4 font-sans shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Comparar ${metricLabel}`}
+        className="fixed inset-0 z-[120] h-[100dvh] flex items-end sm:items-center justify-center bg-black/75 pt-[max(20px,calc(env(safe-area-inset-top)+12px))] px-0 sm:p-4"
+        onClick={onClose}
       >
+        <div
+          className="w-full sm:max-w-2xl max-h-full sm:max-h-[88dvh] overflow-y-auto overscroll-contain rounded-t-2xl sm:rounded-2xl border border-white/[0.1] bg-[#0e131f] p-4 sm:p-6 pb-[max(16px,env(safe-area-inset-bottom))] space-y-4 font-sans shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.08]">
           <div className="min-w-0">
@@ -436,7 +439,8 @@ export default function MetricCompareModal({
               márgenes porcentuales son más directos.
             </p>
           )}
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 }

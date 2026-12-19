@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import { useEffect } from "react";
 import {
   X,
@@ -121,14 +123,18 @@ export default function DcaAdvisorDrawer({
   const diag = advisorData?.diagnostics;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150"
-      onClick={onClose}
-    >
+    <ModalPortal>
       <div
-        className="w-full max-w-2xl bg-[#090d16] border border-white/[0.12] rounded-2xl shadow-2xl font-mono text-zinc-100 flex flex-col h-[94vh] max-h-[94dvh] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Asistente de Asignación IA"
+        className="fixed inset-0 z-[120] h-[100dvh] flex items-center justify-center pt-[max(12px,calc(env(safe-area-inset-top)+8px))] pb-[max(12px,env(safe-area-inset-bottom))] px-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150"
+        onClick={onClose}
       >
+        <div
+          className="w-full max-w-2xl bg-[#090d16] border border-white/[0.12] rounded-2xl shadow-2xl font-mono text-zinc-100 flex flex-col h-full max-h-full sm:h-[90dvh] sm:max-h-[90dvh] overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* 1. CABECERA SUPERIOR */}
         <div className="p-3 sm:p-4 border-b border-white/[0.08] bg-[#0c111d] flex items-center justify-between shrink-0">
           <div>
@@ -516,7 +522,8 @@ export default function DcaAdvisorDrawer({
             Cerrar Asistente
           </button>
         </div>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 }

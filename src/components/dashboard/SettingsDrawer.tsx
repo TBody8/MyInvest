@@ -1,5 +1,7 @@
 "use client";
 
+import ModalPortal from "@/components/ui/ModalPortal";
+
 import { useState, useEffect, useRef } from "react";
 import { X, Camera, Check, Server, Clock, KeyRound, Wallet, LogOut } from "lucide-react";
 import MotionPanel from "@/components/ui/MotionPanel";
@@ -90,18 +92,19 @@ export default function SettingsDrawer({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/70 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <MotionPanel variant="sheet" className="w-full sm:max-w-md">
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Ajustes y sincronización"
-          className="w-full bg-[#0e131f] border border-white/[0.08] rounded-t-xl sm:rounded-xl p-4 shadow-2xl max-h-[85vh] overflow-y-auto"
-          onClick={(e) => e.stopPropagation()}
-        >
+    <ModalPortal>
+      <div
+        className="fixed inset-0 z-[120] h-[100dvh] flex items-end sm:items-center justify-center pt-[max(20px,calc(env(safe-area-inset-top)+12px))] px-0 sm:p-4 bg-black/70 backdrop-blur-sm"
+        onClick={onClose}
+      >
+        <MotionPanel variant="sheet" className="w-full sm:max-w-md max-h-full">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Ajustes y sincronización"
+            className="w-full bg-[#0e131f] border border-white/[0.08] rounded-t-xl sm:rounded-xl p-4 pb-[max(16px,env(safe-area-inset-bottom))] shadow-2xl max-h-full sm:max-h-[85dvh] overflow-y-auto overscroll-contain"
+            onClick={(e) => e.stopPropagation()}
+          >
           {/* Header */}
           <div className="flex items-center justify-between pb-2.5 border-b border-white/[0.06] mb-3">
             <div className="flex items-center gap-2">
@@ -214,8 +217,9 @@ export default function SettingsDrawer({
         >
           Cerrar
         </button>
-        </div>
-      </MotionPanel>
-    </div>
+          </div>
+        </MotionPanel>
+      </div>
+    </ModalPortal>
   );
 }
